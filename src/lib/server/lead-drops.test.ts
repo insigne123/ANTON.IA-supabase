@@ -512,6 +512,11 @@ test('a person with a plan of their own in a team of one contact: «Hoy» offers
   const startOf = new Map([['u-ana', '2026-10-22']]);
   assert.deepEqual([...await restingPeople(client, ['u-ana', 'u-leo'], FRIDAY)].sort(), ['u-ana', 'u-leo']);
   assert.deepEqual([...await restingPeople(client, ['u-ana', 'u-leo'], FRIDAY, startOf)], ['u-leo']);
+  // Whoever uses the app does not rest, opened or not (1 dic): Leo came in this week, Ana three weeks ago.
+  const days = (count: number) => new Date(FRIDAY.getTime() - count * 86_400_000).toISOString();
+  const used = memory({ ...seed(), lead_drops: [...unopened('u-ana'), ...unopened('u-leo')],
+    app_usage_views: [{ id: 'v-1', organization_id: ORG, user_id: 'u-leo', module: 'search', occurred_at: days(3) }, { id: 'v-2', organization_id: ORG, user_id: 'u-ana', module: 'search', occurred_at: days(21) }] }, unique).client;
+  assert.deepEqual([...await restingPeople(used, ['u-ana', 'u-leo'], FRIDAY)], ['u-ana']);
   // How far down Apollo's list a search goes: as many more as the team already has, by hundreds, and never past a thousand.
   assert.deepEqual([0, 1, 100, 101, 650, 5000].map(known => apolloDropDepth(300, known)), [300, 400, 400, 500, 1000, 1000]);
 });

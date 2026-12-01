@@ -352,9 +352,13 @@ const searchCount = (people: number, size = DEFAULT_DROP_PLAN.size) => Math.max(
  * Audit B3 (1 Nov 2026): of 109 «Contacto del día» sent in 30 days, 14 were opened. Whoever left the last six unopened (two weeks of
  * Tuesday, Wednesday and Friday) gets a rest of two weeks from the last one; then one more, and opening it brings the rhythm back.
  * «Hoy» still offers one at any time (pullDrop), so nobody loses it.
+ * 1 Dec 2026, the owner: «desactivemos la pausa» for the people who use the app. Of 30 resting, 10 had been in the app in the last
+ * two weeks, the ones who spend most among them: they search on their own and do not open the email. Whoever came in during the
+ * last ACTIVE_DAYS does not rest; the rest is for who is not coming at all.
  */
 export const UNOPENED_TO_PAUSE = 6;
 export const PAUSE_DAYS = 14;
+export const ACTIVE_DAYS = 14;
 const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T12:00:00.000Z`) - Date.parse(`${from}T12:00:00.000Z`)) / 86_400_000);
 export function restingFromDrops(sent: Array<{ drop_date: string; opened_at: string | null; saved_at: string | null }>, today: string) {
   const recent = [...sent].sort((a, b) => b.drop_date.localeCompare(a.drop_date)).slice(0, UNOPENED_TO_PAUSE);
@@ -363,7 +367,8 @@ export function restingFromDrops(sent: Array<{ drop_date: string; opened_at: str
 }
 /**
  * Who among `people` is resting (restingFromDrops). A failed read rests nobody: the morning run goes on as before. `startOf`: the day
- * a person's own plan began; what they left unopened before it does not count, so they start again with it.
+ * a person's own plan began; what they left unopened before it does not count, so they start again with it. Whoever opened the app
+ * in the last ACTIVE_DAYS does not rest; when that read fails, the rest stands as counted.
  */
 export async function restingPeople(client: Client, people: string[], now: Date, startOf?: Map<string, string>): Promise<Set<string>> {
   const today = dayInZone(now);
@@ -381,6 +386,12 @@ export async function restingPeople(client: Client, people: string[], now: Date,
     }
     for (const [userId, sent] of byUser) if (restingFromDrops(sent, today)) resting.add(userId);
   }
+  if (!resting.size) return resting;
+  try {
+    const seen: any = await client.from('app_usage_views').select('user_id').in('user_id', [...resting])
+      .gte('occurred_at', new Date(now.getTime() - ACTIVE_DAYS * 86_400_000).toISOString()).limit(5000);
+    if (!seen.error) for (const row of seen.data || []) resting.delete(String(row.user_id));
+  } catch { /* the rest stands as counted */ }
   return resting;
 }
 

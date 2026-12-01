@@ -64,6 +64,8 @@ Pedido del dueño: dar 6 contactos a algunas personas de un equipo (las que entr
   - Una fila por persona y equipo: `lead_drop_size` (1 a 10), `lead_drop_weekdays` (vacío = los días del equipo) y `starts_on`.
   - Quien tiene fila recibe lo que dice su fila; el resto del equipo sigue con el plan del equipo.
   - `starts_on` reinicia la cuenta del descanso: lo que la persona dejó sin abrir antes de esa fecha no la deja fuera.
+  - Desde el 1 de diciembre de 2026 el descanso es solo para quien no entra a la app: quien la abrió en los últimos 14 días
+    (`ACTIVE_DAYS`, por `app_usage_views`) sigue recibiendo sus contactos aunque no abra el correo.
   - Solo la escriben el servidor y quien opera la base de datos (sin acceso para `anon` ni `authenticated`).
   - Para dar 6 a una persona: `insert into lead_drop_person_plans (organization_id, user_id, lead_drop_size) values ('…', '…', 6)`. Para quitarlo, borrar la fila.
   - En una misma corrida, las personas de un equipo se buscan por separado según cuántos reciben: primero las de más contactos, con el buscador con IA.
