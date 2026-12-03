@@ -119,9 +119,10 @@ export type DropCriteria = { titles: string[]; industries: string[]; locations: 
   trace?: Record<string, number | boolean>;
   /**
    * The customer was moved to what the person looks for (followHabits, 27 Nov 2026): how many contacts they revealed from the
-   * search it goes by, and whether they ask for the phone with them, which the email and the page then offer first.
+   * search it goes by, and whether they ask for the phone with them, which the email and the page then offer first. `levels`
+   * (3 Dec 2026): how what they reveal splits between management, heads of area and staff, which a drop keeps to (pickRankedDrops).
    */
-  habits?: { contacts: number; phone?: boolean } };
+  habits?: { contacts: number; phone?: boolean; levels?: LevelShares } };
 export type IcpDeclared = { roles?: string | null; industries?: string | null; locations?: string | null; size?: string | null };
 
 /** One contact of a drop, as the person sees it before saving it: never the email or the phone, which stay in the vault. */
@@ -337,7 +338,15 @@ export function personDropCriteria(own: IcpDeclared | null | undefined, company:
 // «HR», «Personas», «Capital humano», «Talento humano», «People», «Talento») are all «recursos humanos».
 const LEVELS = new Set(['gerente', 'subgerente', 'jefe', 'jefa', 'director', 'directora', 'head', 'manager', 'encargado', 'encargada',
   'coordinador', 'coordinadora', 'supervisor', 'supervisora', 'lider', 'responsable', 'analista', 'ejecutivo', 'ejecutiva', 'especialista',
-  'vicepresidente', 'chief', 'officer', 'senior', 'junior', 'asistente', 'general', 'regional', 'corporativo', 'corporativa', 'area']);
+  'vicepresidente', 'chief', 'officer', 'senior', 'junior', 'asistente', 'general', 'regional', 'corporativo', 'corporativa', 'area',
+  'analyst', 'specialist', 'coordinator', 'assistant', 'executive', 'lead', 'leader', 'president', 'vice', 'superintendente', 'subdirector', 'subdirectora']);
+// The area as Apollo and LinkedIn write it in English, said as «Perfil» says it: «Operations Manager» is of the area of «Gerente de
+// Operaciones». On 3 Dec 2026 someone's only reveal in operations was an «Operations Manager», and it counted for nothing.
+const AREA_WORDS: Record<string, string> = { operation: 'operacion', recruitment: 'reclutamiento', recruiting: 'reclutamiento', recruiter: 'reclutamiento',
+  reclutador: 'reclutamiento', reclutadora: 'reclutamiento', selection: 'seleccion', safety: 'seguridad', security: 'seguridad', risk: 'riesgo', prevention: 'prevencion',
+  sale: 'venta', logistic: 'logistica', finance: 'finanza', training: 'capacitacion', maintenance: 'mantencion', mantenimiento: 'mantencion', quality: 'calidad',
+  purchasing: 'compra', procurement: 'compra', plant: 'planta', mining: 'mineria' };
+const ENGLISH_LINKING = new Set(['and', 'the', 'for', 'with']);
 const singular = (word: string) => word.length > 5 && word.endsWith('iones') ? word.slice(0, -2) : word.length > 4 && word.endsWith('s') ? word.slice(0, -1) : word;
 function wordsOf(values: string[], withoutLevels: boolean, synonyms = true) {
   const words = new Set<string>();
@@ -347,8 +356,8 @@ function wordsOf(values: string[], withoutLevels: boolean, synonyms = true) {
       .replace(/[^a-z0-9 ]/g, ' ');
     for (const raw of text.split(' ')) {
       const word = singular(raw);
-      if (word.length < 3 || LINKING.has(word) || (withoutLevels && LEVELS.has(word))) continue;
-      words.add(word);
+      if (word.length < 3 || LINKING.has(word) || ENGLISH_LINKING.has(word) || (withoutLevels && LEVELS.has(word))) continue;
+      words.add(synonyms ? AREA_WORDS[word] ?? word : word);
     }
   }
   return words;
@@ -370,10 +379,66 @@ const covered = (mine: Set<string>, theirs: Set<string>) => mine.size ? [...mine
 export type RevealedContact = { title?: string | null; industry?: string | null; country?: string | null; size?: number | null;
   /** The phone was asked for with it. */ phone?: boolean };
 export type DropHabits = { contacts: number; places: string[]; titles: string[]; industries: string[]; phone: boolean;
-  /** Every title and company size revealed, to weigh the declared ones against (followHabits). */ revealedTitles: string[]; sizes: number[] };
+  /** Every title and company size revealed, to weigh the declared ones against (followHabits). */ revealedTitles: string[]; sizes: number[];
+  /** How the titles revealed split between levels (levelShares); null with too few titles that name one. */ levels?: LevelShares | null };
+
+/**
+ * The level a title names: `alta` (gerencias, direcciones, heads), `media` (jefaturas, coordinaciones, supervisores) or `base`
+ * (analistas, especialistas, ejecutivos, consultores). The first word of the title that names one says it: «Asistente del Gerente»
+ * is an assistant. Null for a title that names none («Psychologist» does; «Public Relations» does not).
+ */
+export type TitleLevel = 'alta' | 'media' | 'base';
+export type LevelShares = Record<TitleLevel, number>;
+const levelWords = (level: TitleLevel, words: string) => words.split(' ').map(word => [word, level] as const);
+const LEVEL_WORDS = new Map<string, TitleLevel>([
+  ...levelWords('alta', 'gerente gerenta director directora vicepresidente vicepresidenta vp ceo cfo coo cto chro cmo presidente presidenta president socio socia dueno duena owner founder cofounder fundador fundadora'),
+  ...levelWords('media', 'subgerente subgerenta subdirector subdirectora jefe jefa lead lider leader supervisor supervisora coordinador coordinadora coordinator encargado encargada responsable superintendente administrador administradora'),
+  ...levelWords('base', 'analista analyst especialista specialist ejecutivo ejecutiva asistente assistant consultor consultora consultant recruiter reclutador reclutadora psicologo psicologa psychologist generalista generalist ingeniero ingeniera engineer practicante intern tecnico tecnica prevencionista asesor asesora advisor auxiliar administrativo administrativa'),
+]);
+// «Key Account Manager» manages an account, not people.
+const STAFF_MANAGERS = new Set(['account', 'project', 'product', 'community', 'case', 'office', 'program', 'programme', 'category', 'brand']);
+export function titleLevel(title: string | null | undefined): TitleLevel | null {
+  const words = fold(String(title || '')).replace(/[^a-z0-9 ]/g, ' ').split(' ').filter(Boolean);
+  for (let index = 0; index < words.length; index++) {
+    const word = words[index], before = words[index - 1] || '', after = words[index + 1] || '';
+    // «Chief of Operations» is how Apollo writes «Jefe de Operaciones»; a «Chief … Officer» is of the management.
+    if (word === 'chief') return words.includes('officer') ? 'alta' : 'media';
+    if (word === 'manager') return STAFF_MANAGERS.has(before) ? 'base' : 'alta';
+    if (word === 'head') return after.startsWith('hunt') ? 'base' : 'alta';
+    if (word === 'headhunter' || (word === 'partner' && before === 'business')) return 'base';
+    const level = LEVEL_WORDS.get(word);
+    if (level) return level === 'alta' && before === 'sub' ? 'media' : level;
+  }
+  return null;
+}
+/** What each level starts with before anyone's reveals are counted: ten titles do not say what a hundred do. */
+const LEVEL_PRIOR = 3;
+/** The share of each level among the titles that name one, from 0 to 1 (they add up to 1); null with fewer than HABITS_MIN of them. */
+export function levelShares(titles: Array<string | null | undefined>): LevelShares | null {
+  const counts: LevelShares = { alta: 0, media: 0, base: 0 };
+  for (const title of titles) { const level = titleLevel(title); if (level) counts[level]++; }
+  const total = counts.alta + counts.media + counts.base;
+  if (total < HABITS_MIN) return null;
+  const share = (count: number) => Math.round(((count + LEVEL_PRIOR) / (total + 3 * LEVEL_PRIOR)) * 100) / 100;
+  return { alta: share(counts.alta), media: share(counts.media), base: share(counts.base) };
+}
+/**
+ * How many of a drop of `size` each level may take for someone with those habits: its share of what they reveal, rounded up. On
+ * 3 Dec 2026 someone whose 127 reveals were three in ten of management, three of heads of area and four of analysts, recruiters and
+ * psychologists got five «Gerente de Personas» of six: the titles they reveal had been added to their customer, and the score still
+ * put first whoever decides the purchase.
+ */
+export const levelCaps = (levels: LevelShares, size: number): LevelShares => ({
+  alta: Math.ceil(levels.alta * size - 1e-9), media: Math.ceil(levels.media * size - 1e-9), base: Math.ceil(levels.base * size - 1e-9) });
 /** How far back the reveals count, and how many it takes to say anything about a person. */
 export const HABITS_DAYS = 60;
 export const HABITS_MIN = 8;
+/**
+ * How many reveals it takes to leave out a role the person declared. On 3 Dec 2026 someone with 12 reveals, one of them in
+ * operations and one in recruitment, had lost three of the five roles of their «Perfil» and got three «Gerente Corporativo» of
+ * three: twelve contacts add to a customer, they do not take from it.
+ */
+export const HABITS_DROP_MIN = 20;
 const HABIT_TITLES = 3;
 const HABIT_INDUSTRIES = 4;
 const HABIT_PLACES = 3;
@@ -402,7 +467,7 @@ export function dropHabits(revealed: RevealedContact[]): DropHabits | null {
   const industries = counted(revealed.map(row => row.industry)).filter(industry => industry.count >= Math.max(3, Math.ceil(revealed.length * 0.05)))
     .slice(0, HABIT_INDUSTRIES).map(industry => industry.label);
   return { contacts: revealed.length, places, titles, industries, phone: revealed.filter(row => row.phone).length * 2 >= revealed.length,
-    revealedTitles: revealed.map(row => String(row.title || '').trim()).filter(Boolean),
+    revealedTitles: revealed.map(row => String(row.title || '').trim()).filter(Boolean), levels: levelShares(revealed.map(row => row.title)),
     sizes: revealed.map(row => row.size).filter((size): size is number => typeof size === 'number' && size > 0) };
 }
 
@@ -410,14 +475,15 @@ export function dropHabits(revealed: RevealedContact[]): DropHabits | null {
  * A person's customer, moved to what they look for (dropHabits). Without habits it is the customer as it was.
  *   - Where: the countries they reveal in take the place of the declared ones. A «Perfil» that names a city or a region keeps it.
  *   - Who: a declared role stays when at least one in ten of the contacts revealed (two at least) are of its area («Gerente de
- *     Operaciones» goes for someone who only reveals people of human resources); the titles they reveal most are added.
+ *     Operaciones» goes for someone who only reveals people of human resources), and always with fewer than HABITS_DROP_MIN
+ *     reveals; the titles they reveal most are added. The levels they reveal are noted for the picker (levelCaps).
  *   - Which companies: the industries they reveal most are added to the declared ones, and a declared size goes when less than
  *     half of the companies revealed are of it.
  * `industryKey` says when two industries are the same one («Logística» and «logistics & supply chain»).
  */
 export function followHabits(criteria: DropCriteria | null, habits: DropHabits | null, industryKey: (label: string) => string = fold): DropCriteria | null {
   if (!habits) return criteria;
-  const note = { habits: { contacts: habits.contacts, ...(habits.phone ? { phone: true } : {}) } };
+  const note = { habits: { contacts: habits.contacts, ...(habits.phone ? { phone: true } : {}), ...(habits.levels ? { levels: habits.levels } : {}) } };
   if (!criteria) {
     return habits.titles.length ? { titles: habits.titles, industries: habits.industries, locations: habits.places.length ? habits.places : ['Chile'], sizes: [], source: 'contactos', ...note } : null;
   }
@@ -427,8 +493,8 @@ export function followHabits(criteria: DropCriteria | null, habits: DropHabits |
   const revealed = habits.revealedTitles.map(title => wordsOf([title], true));
   const lookedFor = (title: string) => {
     const area = wordsOf([title], true);
-    // «Gerente General» names no area: it is a level, and stays.
-    if (!area.size) return true;
+    // «Gerente General» names no area: it is a level, and stays. So does every declared role while the reveals are few.
+    if (!area.size || habits.contacts < HABITS_DROP_MIN) return true;
     return revealed.filter(words => covered(area, words) >= 0.5).length >= Math.max(2, Math.ceil(habits.contacts * 0.1));
   };
   const same = (value: string) => [...wordsOf([value], false, false)].sort().join(' ');
@@ -618,6 +684,30 @@ export type DropScore = { titleClass: 'exact' | 'similar' | 'related'; score: nu
   /** Someone of the area who does not decide but can say who does, or introduce the person: offered in the slots that are not the customer's own roles. */
   role?: 'refer' };
 const PHONE_BONUS = 10;
+/**
+ * The kinds of role a customer names, by the words of their area: «Gerente de Personas» and «Gerente de Recursos Humanos» are one,
+ * «Jefe de Operaciones» another. A role that names no area («Gerente General») is none.
+ */
+function titleAreas(titles: string[]) {
+  const areas = new Map<string, Set<string>>();
+  for (const title of titles) { const words = wordsOf([title], true); if (words.size) areas.set([...words].sort().join(' '), words); }
+  return [...areas.values()];
+}
+/** The area of the customer a title is of (its place in `areas`): the one it covers best, the most specific on a tie; -1 for none. */
+function areaOf(title: string | null | undefined, areas: Array<Set<string>>) {
+  const words = wordsOf([String(title || '')], true);
+  let best = -1, bestScore = 0;
+  areas.forEach((area, index) => {
+    const score = covered(area, words);
+    if (score >= 0.5 && (score > bestScore || (score === bestScore && area.size > areas[best].size))) { best = index; bestScore = score; }
+  });
+  return best;
+}
+/**
+ * The score from which someone of another kind of role takes the place of one more of a kind that already has its share of the
+ * drop (pickRankedDrops): what a title of the customer's gets before the model reads it, a little under.
+ */
+export const MIX_FLOOR = 55;
 /** How many of a drop are roles next to the customer's («explore»): none in a drop of one or two, about three in ten of a larger one. */
 export const exploreSlots = (size: number) => (size >= 3 ? Math.max(1, Math.round(size * 0.3)) : 0);
 
@@ -627,6 +717,12 @@ export const exploreSlots = (size: number) => (size >= 3 ? Math.max(1, Math.roun
  * they work. The rest is as assignDrops: only people with an email, nobody the team has or got before, no company from another
  * country, one per company for each person and, while there are enough, a company nobody else in the group got. Someone the finder
  * left without a score is not offered. Each pick says whether it is an exploration.
+ *
+ * Since 3 Dec 2026 a drop is also a mix, of two kinds, while there is someone else worth offering (a score of MIX_FLOOR or more):
+ *   - of the customer's kinds of role (titleAreas): none takes more than its share, the drop's size over the kinds, rounded up. That
+ *     day one person got six «Chief of Operations» of six, with human resources and recruitment in their «Perfil» too.
+ *   - of the levels the person reveals (levelCaps, for whoever has habits): management, heads of area and staff each take no more
+ *     than their share of what the person reveals.
  */
 export function pickRankedDrops(candidates: DropCandidate[], people: string[], known: KnownPeople, size: number, deps: {
   criteriaOf: (person: string) => DropCriteria;
@@ -637,14 +733,18 @@ export function pickRankedDrops(candidates: DropCandidate[], people: string[], k
     const own = deps.criteriaOf(person);
     // Someone who asks for the phone with every contact (criteria.habits) gets first, among contacts as good, the ones whose
     // direct phone the search has: ten points of a hundred, so a phone never puts a poor fit before a good one.
-    const rank = (entry: { item: DropCandidate; score: DropScore }) => entry.score.score + (own.habits?.phone && entry.item.hasPhone ? PHONE_BONUS : 0);
+    const caps = own.habits?.levels ? levelCaps(own.habits.levels, size) : null;
+    const areas = titleAreas(own.titles);
     const scored = usable.filter(item => !foreignDomain(item.domain, own.locations))
       .map(item => ({ item, score: deps.scoreOf(person, item) }))
       .filter((entry): entry is { item: DropCandidate; score: DropScore } => Boolean(entry.score))
-      .sort((a, b) => rank(b) - rank(a) || a.item.leadId.localeCompare(b.item.leadId));
+      .map(entry => ({ ...entry, rank: entry.score.score + (own.habits?.phone && entry.item.hasPhone ? PHONE_BONUS : 0),
+        area: areas.length > 1 ? areaOf(entry.item.title, areas) : -1, level: caps ? titleLevel(entry.item.title) : null }))
+      .sort((a, b) => b.rank - a.rank || a.item.leadId.localeCompare(b.item.leadId));
     const deciding = scored.filter(entry => entry.score.role !== 'refer');
     return [person, { core: deciding.filter(entry => entry.score.titleClass !== 'related'), explore: deciding.filter(entry => entry.score.titleClass === 'related'),
-      refer: scored.filter(entry => entry.score.role === 'refer') }];
+      refer: scored.filter(entry => entry.score.role === 'refer'), caps, quota: areas.length > 1 ? Math.ceil(size / areas.length) : Infinity,
+      perArea: new Map<number, number>(), perLevel: new Map<TitleLevel, number>() }];
   }));
   const taken = new Set<string>(), usedCompanies = new Set<string>(known.companies || []);
   const out = new Map<string, Array<DropCandidate & { track?: 'explore'; role?: 'refer' }>>(people.map(person => [person, []]));
@@ -657,13 +757,20 @@ export function pickRankedDrops(candidates: DropCandidate[], people: string[], k
         const companies = new Set(mine.flatMap(companyKeys));
         const free = (entry: { item: DropCandidate }) => !taken.has(entry.item.leadId) && !companyKeys(entry.item).some(key => companies.has(key))
           && (!strict || !companyKeys(entry.item).some(key => usedCompanies.has(key)));
-        const { core, explore, refer } = lists.get(person)!;
+        const { core, explore, refer, caps, quota, perArea, perLevel } = lists.get(person)!;
         // The last slots are for who can refer the person to whoever decides and, without any, for roles next to the customer's; a
         // list that ran out is filled from the next one.
         const wanted = round >= size - exploring ? [refer, explore, core] : [core, explore, refer];
-        const pick = wanted[0].find(free) ?? wanted[1].find(free) ?? wanted[2].find(free);
-        if (!pick) continue;
+        const first = (fits: (entry: typeof core[number]) => boolean) => wanted[0].find(fits) ?? wanted[1].find(fits) ?? wanted[2].find(fits);
+        const within = (entry: typeof core[number]) => (entry.area < 0 || (perArea.get(entry.area) || 0) < quota)
+          && (!caps || !entry.level || (perLevel.get(entry.level) || 0) < caps[entry.level]);
+        const best = first(free);
+        if (!best) continue;
+        // One more of a kind of role or of a level that has its share already: someone else first, when there is one worth offering.
+        const pick = within(best) ? best : first(entry => free(entry) && within(entry) && entry.rank >= MIX_FLOOR) ?? best;
         taken.add(pick.item.leadId); for (const key of companyKeys(pick.item)) usedCompanies.add(key);
+        if (pick.area >= 0) perArea.set(pick.area, (perArea.get(pick.area) || 0) + 1);
+        if (pick.level) perLevel.set(pick.level, (perLevel.get(pick.level) || 0) + 1);
         mine.push(pick.score.role === 'refer' ? { ...pick.item, role: 'refer' } : pick.score.titleClass === 'related' ? { ...pick.item, track: 'explore' } : pick.item);
       }
     }

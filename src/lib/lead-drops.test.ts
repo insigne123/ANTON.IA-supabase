@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { DEFAULT_DROP_PLAN, accountsLine, assignDrops, companyDropCriteria, companyKey, companyKeys, criteriaKey, departmentLabel, dropAppHref, dropBulkHref, dropCampaignMessages, dropContactHref, dropInitials, dropTint, dropDay, dropEmailSection, dropSchedule, shortDay, dropFit, dropHabits, dropHref, dropPlanOf, followHabits, dropSubject, dropThreadSubject, exploreSlots, groupByDropSize, personDropPlanOf, planOfPerson, foreignDomain, groupDropPeople, inferCriteria, nextDropDay, personDropCriteria, pickRankedDrops, placeLabel, researchFacts, seniorityLabel, tidyCompany, tidyTitle, whyText, withoutSourceTalk, type DropCandidate, type DropCriteria, type DropScore } from './lead-drops';
+import { DEFAULT_DROP_PLAN, levelCaps, levelShares, titleLevel, accountsLine, assignDrops, companyDropCriteria, companyKey, companyKeys, criteriaKey, departmentLabel, dropAppHref, dropBulkHref, dropCampaignMessages, dropContactHref, dropInitials, dropTint, dropDay, dropEmailSection, dropSchedule, shortDay, dropFit, dropHabits, dropHref, dropPlanOf, followHabits, dropSubject, dropThreadSubject, exploreSlots, groupByDropSize, personDropPlanOf, planOfPerson, foreignDomain, groupDropPeople, inferCriteria, nextDropDay, personDropCriteria, pickRankedDrops, placeLabel, researchFacts, seniorityLabel, tidyCompany, tidyTitle, whyText, withoutSourceTalk, type DropCandidate, type DropCriteria, type DropScore } from './lead-drops';
 
 const criteria: DropCriteria = { titles: ['Gerente de Personas'], industries: ['retail'], locations: ['Chile'], sizes: [], source: 'perfil' };
 const candidate = (id: string, company: string, extra: Partial<DropCandidate> = {}): DropCandidate => ({
@@ -521,32 +521,99 @@ test('a customer follows what its person reveals: the country, the roles they lo
   const declared = personDropCriteria({ roles: 'Gerente de Personas, Gerente de Recursos Humanos, Jefe de Reclutamiento y Selección, Gerente de Operaciones, Jefe de Operaciones',
     industries: 'Retail, Logística', locations: 'Chile', size: '51-200' }, null)!;
   const habits = dropHabits([
-    ...reveals(5, { title: 'Human Resources Manager', industry: 'Retail', country: 'Colombia', size: 150 }),
-    ...reveals(3, { title: 'Directora de Talento Humano', industry: 'Energía', country: 'Colombia', size: 2000 }),
-    ...reveals(2, { title: 'Head of Human Talent', industry: 'Energía', country: 'Colombia', size: 9000 }),
-    ...reveals(1, { title: 'Coordinadora de Selección y Competencias', industry: 'Energía', country: 'Ecuador', size: 700 }),
+    ...reveals(10, { title: 'Human Resources Manager', industry: 'Retail', country: 'Colombia', size: 150 }),
+    ...reveals(6, { title: 'Directora de Talento Humano', industry: 'Energía', country: 'Colombia', size: 2000 }),
+    ...reveals(4, { title: 'Head of Human Talent', industry: 'Energía', country: 'Colombia', size: 9000 }),
+    ...reveals(2, { title: 'Coordinadora de Selección y Competencias', industry: 'Energía', country: 'Ecuador', size: 700 }),
   ]);
+  const levels = { alta: 0.74, media: 0.16, base: 0.1 };
   const mine = followHabits(declared, habits)!;
   assert.deepEqual(mine.locations, ['Colombia'], 'not the Chile of the «Perfil»');
   assert.deepEqual(mine.titles, ['Gerente de Personas', 'Gerente de Recursos Humanos', 'Human Resources Manager', 'Directora de Talento Humano', 'Head of Human Talent'],
     'operations and recruitment, which this person does not reveal, are left out; the titles revealed most come in');
   assert.deepEqual(mine.industries, ['Retail', 'Logística', 'Energía'], 'the declared ones stay, with the one revealed most');
-  assert.deepEqual(mine.sizes, [], 'five of eleven companies are of 51 to 200: the size is not what this person keeps to');
-  assert.deepEqual(mine.habits, { contacts: 11 });
+  assert.deepEqual(mine.sizes, [], 'ten of twenty-two companies are of 51 to 200: the size is not what this person keeps to');
+  assert.deepEqual(mine.habits, { contacts: 22, levels }, 'with how what they reveal splits between management, heads of area and staff');
   assert.equal(mine.source, 'perfil');
 
   assert.equal(followHabits(declared, null), declared, 'without habits the customer is as it was');
   const local = followHabits({ ...declared, locations: ['Antofagasta'] }, habits)!;
   assert.deepEqual(local.locations, ['Antofagasta'], 'a «Perfil» that names a city keeps it: a country would be wider than what was asked');
-  const within = followHabits(declared, dropHabits(reveals(10, { title: 'Gerente de Operaciones', country: 'Chile', size: 120, phone: true })))!;
+  const within = followHabits(declared, dropHabits(reveals(20, { title: 'Gerente de Operaciones', country: 'Chile', size: 120, phone: true })))!;
   assert.deepEqual([within.sizes, within.titles.includes('Gerente de Operaciones'), within.titles.includes('Gerente de Personas'), within.habits],
-    [['51,200'], true, false, { contacts: 10, phone: true }], 'someone who does keep to the size, looks for operations and calls');
+    [['51,200'], true, false, { contacts: 20, phone: true, levels: { alta: 0.79, media: 0.1, base: 0.1 } }], 'someone who does keep to the size, looks for operations and calls');
+  // 3 Dec 2026: twelve reveals, one of them an «Operations Manager» and one a «Recruiter», had taken three of the five declared roles.
+  const few = followHabits(declared, dropHabits([...reveals(10, { title: 'Head of Human Resources', country: 'Chile' }), ...reveals(1, { title: 'Operations Manager', country: 'Chile' }),
+    ...reveals(1, { title: 'Recruiter', country: 'Chile' })]))!;
+  assert.deepEqual(few.titles, [...declared.titles], 'twelve reveals add to a customer, they do not take from it');
+  // With enough of them, a title in English counts for the area of the declared one.
+  const english = followHabits(declared, dropHabits([...reveals(17, { title: 'Head of Human Resources', country: 'Chile' }), ...reveals(3, { title: 'Operations Manager', country: 'Chile' })]))!;
+  assert.deepEqual([english.titles.includes('Gerente de Operaciones'), english.titles.includes('Jefe de Reclutamiento y Selección')], [true, false]);
   assert.deepEqual(followHabits({ ...declared, titles: ['Gerente General'] }, habits)!.titles.slice(0, 1), ['Gerente General'], 'a title that names a level and no area stays');
   assert.deepEqual(followHabits(null, habits), { titles: ['Human Resources Manager', 'Directora de Talento Humano', 'Head of Human Talent'], industries: ['Energía', 'Retail'],
-    locations: ['Colombia'], sizes: [], source: 'contactos', habits: { contacts: 11 } }, 'nobody declared a customer: what the person reveals is one');
+    locations: ['Colombia'], sizes: [], source: 'contactos', habits: { contacts: 22, levels } }, 'nobody declared a customer: what the person reveals is one');
   const same = followHabits({ ...declared, industries: ['Logística'] }, dropHabits(reveals(9, { title: 'Gerente de Personas', industry: 'logistics & supply chain', country: 'Chile' })),
     label => label.toLowerCase().startsWith('log') ? 'logistics' : label)!;
   assert.deepEqual(same.industries, ['Logística'], 'the same industry under two names is one');
+});
+
+test('the level of a title, and how what a person reveals splits between levels', () => {
+  assert.deepEqual(['Gerente de Personas', 'Human Resources Manager', 'Head of People', 'Directora Ejecutiva', 'Chief Executive Officer', 'CEO'].map(titleLevel), Array(6).fill('alta'));
+  assert.deepEqual(['Jefe de Reclutamiento y Selección', 'Chief of Operations', 'Subgerente de Personas', 'Sub Gerente de Operaciones', 'Coordinadora de Atracción de Talento', 'Team Lead'].map(titleLevel),
+    Array(6).fill('media'), '«Chief of Operations» is how the search writes «Jefe de Operaciones»');
+  assert.deepEqual(['Analista Senior de Selección', 'Recruitment and Selection Analyst', 'Psychologist', 'Key Account Manager', 'HR Business Partner', 'Asistente del Gerente General', 'Head Hunter'].map(titleLevel),
+    Array(7).fill('base'), 'the first word that names a level says it');
+  assert.deepEqual(['Public Relations', 'Coach Magíster Habilidades Directivas', '', null].map(titleLevel), [null, null, null, null]);
+
+  assert.equal(levelShares(Array(7).fill('Analista de Selección')), null, 'seven titles say nothing yet');
+  const staff = levelShares([...Array(30).fill('Analista de Selección'), ...Array(12).fill('Coordinadora de Talento'), ...Array(6).fill('Gerente de Personas'), ...Array(20).fill('Public Relations')])!;
+  assert.deepEqual(staff, { alta: 0.16, media: 0.26, base: 0.58 }, 'of the 48 titles that name a level');
+  assert.deepEqual([levelCaps(staff, 6), levelCaps(staff, 3)], [{ alta: 1, media: 2, base: 4 }, { alta: 1, media: 1, base: 2 }], 'the share of a drop each level may take, rounded up');
+  // Ten titles say less than fifty: each level starts with three.
+  assert.deepEqual(levelShares([...Array(8).fill('Gerente de Personas'), ...Array(2).fill('Analista')]), { alta: 0.58, media: 0.16, base: 0.26 });
+});
+
+test('a drop keeps to the levels its person reveals', () => {
+  // 3 Dec 2026: 127 reveals spread over management, heads of area and staff, and five «Gerente de Personas» of six that morning.
+  const scores = new Map<string, DropScore>();
+  const scored = (id: string, title: string, score: DropScore) => { const item = candidate(id, `Empresa ${id}`, { title }); scores.set(item.leadId, score); return item; };
+  const pool = [
+    ...['1', '2', '3', '4', '5', '6'].map((id, index) => scored(id, 'Gerente de Personas', { titleClass: 'exact', score: 90 - index })),
+    scored('11', 'Subgerente de Personas', { titleClass: 'similar', score: 74 }), scored('12', 'Jefa de Selección', { titleClass: 'similar', score: 70 }),
+    scored('13', 'Jefe de Personas', { titleClass: 'similar', score: 50 }),
+    scored('21', 'Analista de Selección', { titleClass: 'similar', score: 78, role: 'refer' }), scored('22', 'Psychologist', { titleClass: 'related', score: 72, role: 'refer' }),
+    scored('23', 'Recruiter', { titleClass: 'related', score: 66, role: 'refer' }),
+  ];
+  const scoreOf = (_person: string, item: DropCandidate) => scores.get(item.leadId) ?? null;
+  const titlesOf = (own: DropCriteria, size = 6) => pickRankedDrops(pool, ['ana'], none(), size, { criteriaOf: () => own, scoreOf }).get('ana')!.map(item => item.title);
+  assert.deepEqual(titlesOf(criteria), ['Gerente de Personas', 'Gerente de Personas', 'Gerente de Personas', 'Gerente de Personas', 'Analista de Selección', 'Psychologist'],
+    'without habits, whoever decides and two ways in, as before');
+  const spread: DropCriteria = { ...criteria, habits: { contacts: 127, levels: { alta: 0.31, media: 0.29, base: 0.4 } } };
+  assert.deepEqual(titlesOf(spread), ['Gerente de Personas', 'Gerente de Personas', 'Subgerente de Personas', 'Jefa de Selección', 'Analista de Selección', 'Psychologist'],
+    'two of management, two heads of area and the staff in the last slots: a head of area at 50 would not have taken the place of a manager');
+  const managers: DropCriteria = { ...criteria, habits: { contacts: 80, levels: { alta: 0.86, media: 0.09, base: 0.05 } } };
+  assert.deepEqual(titlesOf(managers), ['Gerente de Personas', 'Gerente de Personas', 'Gerente de Personas', 'Gerente de Personas', 'Analista de Selección', 'Gerente de Personas'],
+    'someone who reveals management gets management, and one of the staff at most');
+});
+
+test('a drop mixes the kinds of role of the customer', () => {
+  // 3 Dec 2026: six «Chief of Operations» of six for someone whose «Perfil» also names human resources and recruitment.
+  const own: DropCriteria = { ...criteria, titles: ['Gerente de Personas', 'Gerente de Recursos Humanos', 'Jefe de Reclutamiento y Selección', 'Jefe de Operaciones'] };
+  const scores = new Map<string, DropScore>();
+  const scored = (id: string, title: string, score: number, titleClass: DropScore['titleClass'] = 'exact') => {
+    const item = candidate(id, `Empresa ${id}`, { title }); scores.set(item.leadId, { titleClass, score }); return item; };
+  const operations = ['1', '2', '3', '4', '5', '6', '7'].map((id, index) => scored(id, 'Chief of Operations', 90 - index));
+  const people = [scored('11', 'Head of People', 70), scored('12', 'Gerente de Recursos Humanos', 68), scored('13', 'HR Manager', 66)];
+  const recruiting = [scored('21', 'Recruitment and Selection Manager', 62), scored('22', 'Jefa de Selección', 40)];
+  const scoreOf = (_person: string, item: DropCandidate) => scores.get(item.leadId) ?? null;
+  const titlesOf = (pool: DropCandidate[], size: number, mine = own) => pickRankedDrops(pool, ['ana'], none(), size, { criteriaOf: () => mine, scoreOf }).get('ana')!.map(item => item.title);
+  assert.deepEqual(titlesOf([...operations, ...people, ...recruiting], 6),
+    ['Chief of Operations', 'Chief of Operations', 'Head of People', 'Gerente de Recursos Humanos', 'Recruitment and Selection Manager', 'Chief of Operations'],
+    'two of each of the three kinds while there is someone worth offering: a «Jefa de Selección» at 40 does not take the place of operations at 88');
+  assert.deepEqual(titlesOf([...operations, ...people, ...recruiting], 3), ['Chief of Operations', 'Head of People', 'Recruitment and Selection Manager'], 'one of each in a drop of three');
+  assert.deepEqual(titlesOf(operations, 3), ['Chief of Operations', 'Chief of Operations', 'Chief of Operations'], 'with nobody of another kind, the best there is');
+  // A customer of one kind of role is chosen by score alone, as before.
+  assert.deepEqual(titlesOf([...operations, ...people], 3, { ...own, titles: ['Jefe de Operaciones'] }), ['Chief of Operations', 'Chief of Operations', 'Chief of Operations']);
 });
 
 test('someone who calls gets first, among contacts as good, the ones whose direct phone the search has', () => {

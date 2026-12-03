@@ -729,7 +729,7 @@ contactos, su cliente ideal se mueve así:
 | Criterio | Regla |
 | --- | --- |
 | Lugar | Los países donde está al menos un quinto de lo que revela reemplazan a los del «Perfil». Si el «Perfil» nombra una ciudad o región, se respeta. |
-| Cargos | Un cargo declarado se mantiene si al menos 1 de cada 10 contactos revelados (2 como mínimo) son de esa área. Se agregan los hasta 3 cargos que más revela. |
+| Cargos | Un cargo declarado se mantiene si al menos 1 de cada 10 contactos revelados (2 como mínimo) son de esa área, y siempre con menos de 20 revelados (desde el 3 de diciembre). Se agregan los hasta 3 cargos que más revela. |
 | Rubros | Se suman a los declarados los hasta 4 rubros que más revela (3 contactos y un 5 % como mínimo). |
 | Tamaño | El tamaño declarado se quita si menos de la mitad de las empresas reveladas son de ese tamaño. |
 
@@ -748,6 +748,30 @@ más grande aunque buscara en otro país. Ahora se suma solo a uno que busque en
 - A esa persona el correo de la mañana le ofrece primero «Enriquecer los N con teléfono», y «Solo sus correos» al lado. En la página,
   la opción para todos llega elegida en «Correo y teléfono» y el botón de cada contacto es «Enriquecer con teléfono». Para el resto
   todo sigue como estaba: el correo primero y el teléfono como segunda opción.
+
+## Desde el 3 de diciembre: cada envío mezcla los tipos de cargo y respeta los niveles que la persona revela
+
+**Qué se vio.** En los recomendados de esa mañana (14 personas, 75 contactos):
+
+- a una persona con recursos humanos, reclutamiento y operaciones en su «Perfil» le llegaron seis «Chief of Operations» de seis, y
+  a otra, tres jefaturas de operaciones de tres;
+- a una persona cuyas 127 revelaciones se repartían en tres de cada diez gerencias, tres jefaturas y cuatro analistas,
+  reclutadores y psicólogos, le llegaron cinco gerentes de personas de seis;
+- a una persona con 12 revelaciones (una sola de operaciones, un «Operations Manager», y una de reclutamiento, un «Recruiter») se
+  le habían quitado tres de los cinco cargos de su «Perfil», y le llegaron tres «Gerente Corporativo» de tres.
+
+**Qué cambia al elegir** (`pickRankedDrops`, `titleAreas`, `titleLevel`, `levelShares` y `levelCaps`, `src/lib/lead-drops.ts`).
+
+| Regla | Detalle |
+| --- | --- |
+| Mezcla de tipos de cargo | Los cargos del cliente se agrupan por área («Gerente de Personas» y «Gerente de Recursos Humanos» son una; «Jefe de Operaciones», otra). Ninguna área ocupa más que su parte del envío (tamaño ÷ áreas, hacia arriba) mientras quede alguien de otra área con puntaje de 55 o más. |
+| Niveles | El cargo dice su nivel: gerencias y direcciones, jefaturas y coordinaciones, o analistas y especialistas. Para quien tiene 8 o más cargos revelados con nivel, cada nivel ocupa como máximo su proporción entre lo que revela (hacia arriba), con la misma condición de 55 puntos. |
+| Inglés y español | «Operations Manager» cuenta como del área de «Gerente de Operaciones», y «Recruiter», de reclutamiento. «Chief of Operations» es una jefatura: así escribe Apollo «Jefe de Operaciones». |
+| Pocas revelaciones | Con menos de 20 contactos revelados no se quita ningún cargo del «Perfil»: doce contactos suman a un cliente ideal, no le restan. |
+
+Sin otra persona que valga la pena, el envío se completa con los mejores que haya, como antes. El recomendado guarda la proporción
+de niveles con la que se eligió (`criteria.habits.levels`). Un cliente de una sola área, o una persona sin revelaciones, se elige
+por puntaje, igual que antes.
 
 ## Cómo funciona
 
