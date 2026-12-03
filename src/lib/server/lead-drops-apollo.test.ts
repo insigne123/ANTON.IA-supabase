@@ -646,9 +646,10 @@ test('the search goes where the person reveals contacts, for the roles they reve
   const { client, tables } = memory({
     ...seed(),
     profiles: [profile('u-ana', { targetRoles: 'Gerente de Personas, Gerente de Operaciones', targetIndustries: 'retail', targetLocations: 'Chile', targetCompanySize: '51-200' })],
-    people_search_leads: [...Array.from({ length: 10 }, (_, index) => revealed(index + 1)),
+    // Twenty of them: with fewer, a role of the «Perfil» is not left out (HABITS_DROP_MIN).
+    people_search_leads: [...Array.from({ length: 20 }, (_, index) => revealed(index + 1)),
       // Someone else's reveals, and old ones, say nothing about Ana.
-      revealed(20, { user_id: 'u-otro', country: 'Peru' }), revealed(21, { country: 'Peru', created_at: '2026-06-01T00:00:00Z' })],
+      revealed(30, { user_id: 'u-otro', country: 'Peru' }), revealed(31, { country: 'Peru', created_at: '2026-06-01T00:00:00Z' })],
   }, unique);
   await planOrganizationDrops(client, ORG, ['u-ana'], { now: TUESDAY, search: apolloSearch as any, budgetUsd: 3, spentUsd: 0 });
 
@@ -658,7 +659,7 @@ test('the search goes where the person reveals contacts, for the roles they reve
   assert.deepEqual(calls[0].employeeRanges, [], 'none of the companies she reveals is of 51 to 200 people');
   const [drop] = tables.lead_drops;
   assert.deepEqual(drop.criteria.locations, ['Colombia']);
-  assert.deepEqual(drop.criteria.habits, { contacts: 10, phone: true });
+  assert.deepEqual(drop.criteria.habits, { contacts: 20, phone: true, levels: { alta: 0.79, media: 0.1, base: 0.1 } });
   assert.equal(drop.criteria.source, 'perfil');
 });
 
