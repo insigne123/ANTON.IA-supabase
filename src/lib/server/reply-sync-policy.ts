@@ -33,9 +33,15 @@ export function mailboxSweepDue(state: MailboxSweepState, now = Date.now()): { d
  * Server-generated timestamps only; no client input enters PostgREST grammar. */
 export function replySyncDueFilter(now = Date.now()) {
   const ago = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
+  // A healthy thread is checked again by how alive it is (4 Dec 2026): every 5 minutes while it was sent, followed up or
+  // answered in the last 7 days; every 30 minutes up to 30 days after it was sent; every 3 hours after that. Every thread was
+  // checked every 5 minutes, about 3,000 mailbox reads an hour for 1,000 threads, most of them weeks old and silent.
+  const days = (count: number) => ago(count * 1440);
   return [
     'reply_sync_attempted_at.is.null',
-    `and(reply_sync_error.is.null,reply_sync_attempted_at.lt.${ago(5)})`,
+    `and(reply_sync_error.is.null,reply_sync_attempted_at.lt.${ago(5)},or(sent_at.gte.${days(7)},last_follow_up_at.gte.${days(7)},replied_at.gte.${days(7)}))`,
+    `and(reply_sync_error.is.null,reply_sync_attempted_at.lt.${ago(30)},sent_at.gte.${days(30)})`,
+    `and(reply_sync_error.is.null,reply_sync_attempted_at.lt.${ago(180)})`,
     `and(reply_sync_error.eq.incomplete_thread,reply_sync_attempted_at.lt.${ago(1440)})`,
     `and(reply_sync_error.eq.connection_required,reply_sync_attempted_at.lt.${ago(360)})`,
     `and(reply_sync_error.not.is.null,reply_sync_error.not.in.(incomplete_thread,connection_required),reply_sync_attempted_at.lt.${ago(60)})`,

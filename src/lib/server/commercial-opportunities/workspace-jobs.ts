@@ -77,6 +77,8 @@ export async function requestOpportunityDiscovery(client: SupabaseClient, scope:
   await enqueueMonthlyContracts(client, scope, context, clock.day).catch(() => undefined);
   return { queued, searching, fresh, later };
 }
+/** Whether this minute's tick queues the day's work (enqueueDailyOpportunityWork): every 10 minutes, by the clock. */
+export const dailyEnqueueDue = (now = new Date()) => now.getUTCMinutes() % 10 === 0;
 export async function enqueueDailyOpportunityWork(client: SupabaseClient) {
   if (!opportunityAutomationEnabled()) return 0;
   // Stable keyset pagination, not a permanent first-50 cap. Tick workers claim independently.

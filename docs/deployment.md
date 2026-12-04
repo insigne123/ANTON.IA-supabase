@@ -85,6 +85,13 @@ Firebase Scheduled Functions es la única propietaria de los workers, campanas, 
 
 Cada función programada corre con un sexto de CPU y 256 MiB (`BRIDGE` en `functions/index.ts`, desde el 4 de diciembre de 2026). Solo llaman a la app y esperan su respuesta, y Cloud Run cobra toda la espera a la CPU que la función tiene. Con el valor por defecto de Firebase, una CPU completa por función, esas esperas eran el 38 % de la factura del proyecto: la sincronización de respuestas espera unos 110 segundos cada 5 minutos, y dos de los ticks de cada minuto, unos 10 segundos cada uno.
 
+Lo que la app hace en cada tick también se cobra dos veces (la función que espera y la app que responde), así que una pasada sin trabajo debe terminar rápido:
+
+- **Cowork** (`processCoworkQueue`): antes de preguntar persona por persona en cada cola, una lectura por cola dice si hay algo que tomar o recuperar (`coworkPendingWork`, `src/lib/server/cowork/pending-work.ts`). Una pasada ociosa pasó de unas 45 consultas, unos 9 segundos, a 5 lecturas en paralelo. Si una lectura falla, esa cola se pregunta como antes.
+- **Oportunidades** (`/api/cron/opportunity-workspace`): el trabajo del día se encola cada 10 minutos (`dailyEnqueueDue`), no cada minuto. Sus claves llevan el día, así que encolarlo más seguido no agregaba nada.
+- **Respuestas** (`/api/cron/reply-sync`): se leen los buzones de 4 personas a la vez (`eachConcurrently`). Los hilos de cada persona se siguen leyendo uno tras otro.
+- **Cada cuánto se revisa un hilo** (`replySyncDueFilter`): cada 5 minutos si se envió, se le hizo seguimiento o tuvo respuesta en los últimos 7 días; cada 30 minutos hasta 30 días después del envío; cada 3 horas después de eso. Antes se revisaba cada hilo cada 5 minutos: unas 3.000 lecturas de buzón por hora para 1.000 hilos, casi todos de hace semanas y sin respuesta.
+
 Al desplegar las funciones, `functions/.env.leadflowai-3yjcy` (no está en el repositorio) debe traer `NATIVE_RESEARCH_SCHEDULER_ENABLED=true` y `COWORK_SCHEDULER_ENABLED=true`: un despliegue sin ese archivo deja ambos ticks sin hacer nada. Despliega las funciones por nombre (`--only functions:replySyncTick,...`) para no tocar `ssrleadflowai3yjcy`, la función de Hosting antigua.
 
 No agregues estas cargas a Vercel, App Hosting ni a un Cloud Scheduler HTTP externo. `vercel.json` ya no programa ningún cron: SUPL.IA se retiró junto con el suyo (3 oct 2026).

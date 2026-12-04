@@ -80,6 +80,7 @@ import { coworkPreferencesEnabled, stageCoworkPreference } from './preference';
 import { coworkTasksEnabled, loadCoworkActiveTask, recordCoworkTaskProgress, recordCoworkTaskStep, stageCoworkTaskPlan } from './task';
 import { coworkTaskApproves, coworkTaskContext, coworkTaskPlanOverBudget, coworkTaskThreadBudget } from '@/lib/cowork/task-plan';
 import { stageCoworkLinkedinInvite, stageCoworkLinkedinMessage } from './linkedin-jobs';
+import { coworkPendingWork } from './pending-work';
 import { coworkSpecialistQueueEnabled, CoworkSpecialistsDeferred, enqueueCoworkSpecialists,
   loadCoworkSpecialistResume, processCoworkSpecialistQueue } from './specialist-queue';
 
@@ -110,19 +111,30 @@ export async function processCoworkQueue() {
   await processCoworkResearchNotices({ client });
   // Scheduled tasks that are due start their own conversations (COWORK_SCHEDULES_ENABLED); the same pass can take them.
   if (coworkSchedulesEnabled()) await processCoworkSchedules({ client: client as never });
-  if (await servedQueueRecently(client)) {
+  // Only the queues with something to take are asked, person by person (pending-work.ts): an idle pass is five reads.
+  const pending = await coworkPendingWork(client);
+  if (pending.runs && await servedQueueRecently(client)) {
     const conversation = await processCoworkConversationRun();
     if (conversation.claimed) return { processed: conversation.processed };
   }
   // Owner-approved effects first: they carry an explicit grant and unblock threads.
-  const effect = await processCoworkEffectQueue();
-  if (effect.claimed) return { processed: effect.processed };
-  const draft = await processCoworkDraftQueue();
-  if (draft.claimed) return { processed: draft.processed };
-  const search = await processCoworkSearchQueue();
-  if (search.claimed) return { processed: search.processed };
-  const specialist = await processCoworkSpecialistQueue();
-  if (specialist.claimed) return { processed: specialist.processed };
+  if (pending.effects) {
+    const effect = await processCoworkEffectQueue();
+    if (effect.claimed) return { processed: effect.processed };
+  }
+  if (pending.drafts) {
+    const draft = await processCoworkDraftQueue();
+    if (draft.claimed) return { processed: draft.processed };
+  }
+  if (pending.searches) {
+    const search = await processCoworkSearchQueue();
+    if (search.claimed) return { processed: search.processed };
+  }
+  if (pending.specialists) {
+    const specialist = await processCoworkSpecialistQueue();
+    if (specialist.claimed) return { processed: specialist.processed };
+  }
+  if (!pending.runs) return { processed: 0 };
   const conversation = await processCoworkConversationRun();
   return { processed: conversation.processed };
 }
