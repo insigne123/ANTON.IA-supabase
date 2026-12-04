@@ -15,6 +15,6 @@ export async function invokeCoworkWorker(environment: Record<string, string | un
 }
 
 export const coworkTick = functions.scheduler.onSchedule({
-  schedule: 'every 1 minutes', timeoutSeconds: 150, memory: '256MiB',
+  schedule: 'every 1 minutes', timeoutSeconds: 150, memory: '256MiB', cpu: 'gcf_gen1', // as the bridges of index.ts (BRIDGE)
   maxInstances: 1, retryCount: 0, secrets: ['COWORK_WORKER_SECRET'],
 }, async () => { await invokeCoworkWorker(); });

@@ -76,6 +76,14 @@ test('Firebase owns all production scheduler bridges and Vercel schedules nothin
         assert.match(block, new RegExp(path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
     }
 
+    // 4 Dec 2026: a scheduler only waits for the app, and Cloud Run bills the wait at its CPU: a sixth of one, never a whole one.
+    assert.match(functionsSource, /const BRIDGE = \{ cpu: 'gcf_gen1', memory: '256MiB' \} as const;/);
+    assert.doesNotMatch(functionsSource, /memory: '(?:512MiB|1GiB|2GiB)'|cpu: [1-9]/);
+    const exported = [...functionsSource.matchAll(/export const (\w+) = functions\.(?:scheduler\.onSchedule|https\.onRequest)\(\{([\s\S]*?)\}/g)];
+    assert.ok(exported.length >= 15);
+    for (const [, name, options] of exported) assert.match(options, /\.\.\.BRIDGE/, `${name} must run on the bridge's CPU`);
+    assert.match(readFileSync('functions/cowork-scheduler.ts', 'utf8'), /memory: '256MiB', cpu: 'gcf_gen1'/);
+
     assert.match(firebaseSchedulerAuth, /FIREBASE_SCHEDULER_SECRET/);
     assert.match(firebaseSchedulerAuth, /x-firebase-scheduler-secret/);
     assert.match(firebaseSchedulerAuth, /x-scheduler-owner/);

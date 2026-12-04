@@ -8,6 +8,14 @@ import { randomUUID } from 'crypto';
 
 export { coworkTick } from './cowork-scheduler';
 
+/**
+ * What each scheduler gets (4 Dec 2026): a sixth of a CPU and 256 MiB. Every function here only calls the app and waits for its
+ * answer, and Cloud Run bills the whole wait at the CPU it was given. With the default of one full CPU per function, the waits
+ * made Cloud Run Functions the largest item of the project's bill: 38 % of it, with the reply sync waiting about 110 seconds
+ * every 5 minutes, and two ticks of each minute about 10 seconds each.
+ */
+const BRIDGE = { cpu: 'gcf_gen1', memory: '256MiB' } as const;
+
 // NOTE: Keep the default for backwards compatibility, but prefer env vars in production.
 const DEFAULT_APP_URL = 'https://studio--leadflowai-3yjcy.us-central1.hosted.app';
 
@@ -98,7 +106,7 @@ async function runNativeResearchTick() {
 export const nativeResearchTick = functions.scheduler.onSchedule({
     schedule: 'every 1 minutes',
     timeoutSeconds: 540,
-    memory: '1GiB',
+    ...BRIDGE,
     secrets: ['LEAD_RESEARCH_WORKER_SECRET'],
 }, async () => {
     await runNativeResearchTick();
@@ -107,7 +115,7 @@ export const nativeResearchTick = functions.scheduler.onSchedule({
 // Manual use is IAM-restricted before it reaches this defense-in-depth secret check.
 export const nativeResearchTickHttp = functions.https.onRequest({
     timeoutSeconds: 540,
-    memory: '1GiB',
+    ...BRIDGE,
     invoker: 'private',
     secrets: ['NATIVE_RESEARCH_MANUAL_TICK_SECRET', 'LEAD_RESEARCH_WORKER_SECRET'],
 } as any, async (req: any, res: any) => {
@@ -131,7 +139,7 @@ export const nativeResearchTickHttp = functions.https.onRequest({
 export const researchSequencePreparationTick = functions.scheduler.onSchedule({
     schedule: 'every 1 minutes',
     timeoutSeconds: 540,
-    memory: '1GiB',
+    ...BRIDGE,
     secrets: ['FIREBASE_SCHEDULER_SECRET'],
 }, async () => {
     await invokeFirebaseSchedulerBridge({
@@ -144,7 +152,7 @@ export const researchSequencePreparationTick = functions.scheduler.onSchedule({
 export const campaignProcessingTick = functions.scheduler.onSchedule({
     schedule: 'every 5 minutes',
     timeoutSeconds: 540,
-    memory: '1GiB',
+    ...BRIDGE,
     secrets: ['FIREBASE_SCHEDULER_SECRET'],
 }, async () => {
     // The old campaigns (v1) are no longer woken: their route ran as a dry run only and prepared nothing (audit K2, 1 Nov 2026).
@@ -170,7 +178,7 @@ export const campaignProcessingTick = functions.scheduler.onSchedule({
 export const outboundReconciliationTick = functions.scheduler.onSchedule({
     schedule: 'every 5 minutes',
     timeoutSeconds: 540,
-    memory: '1GiB',
+    ...BRIDGE,
     secrets: ['FIREBASE_SCHEDULER_SECRET'],
 }, async () => {
     await invokeFirebaseSchedulerBridge({
@@ -183,7 +191,7 @@ export const outboundReconciliationTick = functions.scheduler.onSchedule({
 export const apolloReconciliationTick = functions.scheduler.onSchedule({
     schedule: 'every 5 minutes',
     timeoutSeconds: 540,
-    memory: '1GiB',
+    ...BRIDGE,
     secrets: ['FIREBASE_SCHEDULER_SECRET'],
 }, async () => {
     await invokeFirebaseSchedulerBridge({
@@ -195,7 +203,7 @@ export const apolloReconciliationTick = functions.scheduler.onSchedule({
 
 // Persistent parallel search is independent of browser tabs and Cowork/model work.
 export const microworldsSearchTick = functions.scheduler.onSchedule({
-    schedule: 'every 1 minutes', timeoutSeconds: 150, memory: '256MiB',
+    schedule: 'every 1 minutes', timeoutSeconds: 150, ...BRIDGE,
     maxInstances: 1, retryCount: 0, secrets: ['FIREBASE_SCHEDULER_SECRET'],
 }, async () => {
     await invokeFirebaseSchedulerBridge({ name: 'microworlds-search', path: '/api/cron/microworlds-search', method: 'POST' });
@@ -204,7 +212,7 @@ export const microworldsSearchTick = functions.scheduler.onSchedule({
 export const apolloUsageTick = functions.scheduler.onSchedule({
     schedule: 'every 1 hours',
     timeoutSeconds: 540,
-    memory: '1GiB',
+    ...BRIDGE,
     secrets: ['FIREBASE_SCHEDULER_SECRET'],
 }, async () => {
     await invokeFirebaseSchedulerBridge({
@@ -217,7 +225,7 @@ export const apolloUsageTick = functions.scheduler.onSchedule({
 export const replySyncTick = functions.scheduler.onSchedule({
     schedule: 'every 5 minutes',
     timeoutSeconds: 540,
-    memory: '1GiB',
+    ...BRIDGE,
     secrets: ['FIREBASE_SCHEDULER_SECRET'],
 }, async () => {
     await invokeFirebaseSchedulerBridge({
@@ -231,7 +239,7 @@ export const privacyRetentionTick = functions.scheduler.onSchedule({
     schedule: '30 3 * * *',
     timeZone: 'Etc/UTC',
     timeoutSeconds: 540,
-    memory: '1GiB',
+    ...BRIDGE,
     secrets: ['FIREBASE_SCHEDULER_SECRET'],
 }, async () => {
     await invokeFirebaseSchedulerBridge({
@@ -248,7 +256,7 @@ export const commercialOpportunitiesTick = functions.scheduler.onSchedule({
     // A retry would repeat the paid JSearch queries of a run that already spent them; the next morning searches again.
     retryCount: 0,
     timeoutSeconds: 540,
-    memory: '512MiB',
+    ...BRIDGE,
     secrets: ['FIREBASE_SCHEDULER_SECRET'],
 }, async () => {
     // Oportunidades (plan 8, phase 3): public tenders and the cheap hiring source.
@@ -260,7 +268,7 @@ export const commercialOpportunitiesTick = functions.scheduler.onSchedule({
 });
 
 export const opportunityWorkspaceTick = functions.scheduler.onSchedule({
-    schedule: 'every 1 minutes', timeoutSeconds: 540, memory: '512MiB', retryCount: 0,
+    schedule: 'every 1 minutes', timeoutSeconds: 540, ...BRIDGE, retryCount: 0,
     secrets: ['FIREBASE_SCHEDULER_SECRET'],
 }, async () => {
     await invokeFirebaseSchedulerBridge({ name: 'opportunity-workspace', path: '/api/cron/opportunity-workspace', method: 'POST' });
@@ -272,7 +280,7 @@ export const weeklyReportsTick = functions.scheduler.onSchedule({
     timeZone: 'America/Santiago',
     retryCount: 0,
     timeoutSeconds: 300,
-    memory: '512MiB',
+    ...BRIDGE,
     secrets: ['FIREBASE_SCHEDULER_SECRET'],
 }, async () => {
     await invokeFirebaseSchedulerBridge({ name: 'weekly-reports', path: '/api/cron/weekly-reports', method: 'POST' });
@@ -286,7 +294,7 @@ export const dailyAlertsTick = functions.scheduler.onSchedule({
     timeZone: 'America/Santiago',
     retryCount: 0,
     timeoutSeconds: 300,
-    memory: '512MiB',
+    ...BRIDGE,
     secrets: ['FIREBASE_SCHEDULER_SECRET'],
 }, async () => {
     await invokeFirebaseSchedulerBridge({ name: 'daily-alerts', path: '/api/cron/daily-alerts', method: 'POST' });
@@ -303,7 +311,7 @@ export const leadDropsTick = functions.scheduler.onSchedule({
     timeZone: 'America/Santiago',
     retryCount: 0,
     timeoutSeconds: 300,
-    memory: '512MiB',
+    ...BRIDGE,
     secrets: ['FIREBASE_SCHEDULER_SECRET'],
 }, async () => {
     await invokeFirebaseSchedulerBridge({ name: 'lead-drops', path: '/api/cron/lead-drops', method: 'POST' });
@@ -313,7 +321,7 @@ export const antoniaRollupsTick = functions.scheduler.onSchedule({
     schedule: '10 0 * * *',
     timeZone: 'Etc/UTC',
     timeoutSeconds: 540,
-    memory: '1GiB',
+    ...BRIDGE,
     secrets: ['FIREBASE_SCHEDULER_SECRET'],
 }, async () => {
     await invokeFirebaseSchedulerBridge({
