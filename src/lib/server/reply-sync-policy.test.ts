@@ -13,6 +13,16 @@ test('due filter cools down failed threads without starving healthy ones', () =>
   assert.match(filter, /connection_required/);
 });
 
+test('a healthy thread is checked again by how alive it is: 5 minutes for a week, 30 up to a month, 3 hours after', () => {
+  const filter = replySyncDueFilter(Date.parse('2026-12-04T15:00:00.000Z'));
+  assert.ok(filter.includes('and(reply_sync_error.is.null,reply_sync_attempted_at.lt.2026-12-04T14:55:00.000Z,'
+    + 'or(sent_at.gte.2026-11-27T15:00:00.000Z,last_follow_up_at.gte.2026-11-27T15:00:00.000Z,replied_at.gte.2026-11-27T15:00:00.000Z))'),
+  'sent, followed up or answered in the last 7 days');
+  assert.ok(filter.includes('and(reply_sync_error.is.null,reply_sync_attempted_at.lt.2026-12-04T14:30:00.000Z,sent_at.gte.2026-11-04T15:00:00.000Z)'));
+  assert.ok(filter.includes('and(reply_sync_error.is.null,reply_sync_attempted_at.lt.2026-12-04T12:00:00.000Z)'));
+  assert.ok(!filter.includes('and(reply_sync_error.is.null,reply_sync_attempted_at.lt.2026-12-04T14:55:00.000Z)'), 'no healthy thread of any age every 5 minutes');
+});
+
 test('due filter is server-generated grammar with no client input', () => {
   const filter = replySyncDueFilter();
   assert.doesNotMatch(filter, /[;'"\\]/);
