@@ -768,6 +768,8 @@ más grande aunque buscara en otro país. Ahora se suma solo a uno que busque en
 | Niveles | El cargo dice su nivel: gerencias y direcciones, jefaturas y coordinaciones, o analistas y especialistas. Para quien tiene 8 o más cargos revelados con nivel, cada nivel ocupa como máximo su proporción entre lo que revela (hacia arriba), con la misma condición de 55 puntos. |
 | Inglés y español | «Operations Manager» cuenta como del área de «Gerente de Operaciones», y «Recruiter», de reclutamiento. «Chief of Operations» es una jefatura: así escribe Apollo «Jefe de Operaciones». |
 | Pocas revelaciones | Con menos de 20 contactos revelados no se quita ningún cargo del «Perfil»: doce contactos suman a un cliente ideal, no le restan. |
+| Reemplazos del juez (7 dic) | Cuando el juez de calidad saca un contacto bajo el mínimo, su lugar va primero a una reserva del mismo tipo de cargo y nivel, luego del mismo tipo, y solo después a la mejor que quede (`sparesFor`, `pairReplacements`). El 7 de diciembre, tres reemplazos tomados de las primeras reservas dejaron un envío ya mezclado con cinco jefaturas de operaciones de seis. |
+| COO | «COO» y «Chief Operating Officer» cuentan como operaciones; antes no se contaban en ninguna área y escapaban de la mezcla. |
 
 Sin otra persona que valga la pena, el envío se completa con los mejores que haya, como antes. El recomendado guarda la proporción
 de niveles con la que se eligió (`criteria.habits.levels`). Un cliente de una sola área, o una persona sin revelaciones, se elige

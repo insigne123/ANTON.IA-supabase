@@ -8,7 +8,7 @@ import { coworkWriterBlocks, runCoworkWriter, type CoworkWriteBrief } from '@/li
 import { renderPdf } from '@/lib/documents/render-pdf';
 import type { DocBlock, DocumentSpec, Run } from '@/lib/documents/spec';
 import {
-  DEFAULT_DROP_PLAN, HABITS_DAYS, NO_DROP_PLAN, FIT_LABEL, assignDrops, companyDropCriteria, companyKey, companyKeys, departmentLabel, dropCostNote, dropDay, dropHabits, dropName, dropFit, dropPlanOf, dropRecommendation, followHabits, groupDropPeople, needsLookup, nextDropDay,
+  DEFAULT_DROP_PLAN, HABITS_DAYS, NO_DROP_PLAN, FIT_LABEL, assignDrops, companyDropCriteria, companyKey, companyKeys, departmentLabel, dropCostNote, dropDay, dropHabits, dropName, dropFit, dropPlanOf, dropRecommendation, followHabits, groupDropPeople, needsLookup, nextDropDay, pairReplacements, sparesFor,
   personDropCriteria, personDropPlanOf, planOfPerson, pickRankedDrops, placeLabel, researchFacts, searchedFit, seniorityLabel, tidyCompany, tidyTitle, usableDrops, whyText, withoutSourceTalk, type DropCandidate, type DropCriteria,
   type DropFollowUp, type DropHabits, type DropItem, type DropPlan, type DropScore, type IcpDeclared, type KnownPeople, type RevealedContact,
 type PersonDropPlan,
@@ -1004,13 +1004,16 @@ export async function writeDrop(client: Client, drop: { id: string; organization
     const short = (item: PendingItem) => (pctOf(item) ?? 100) < min;
     // The lowest first: they are the first to give their place.
     const low = min > 0 ? chosen.filter(short).sort((a, b) => (pctOf(a) ?? 0) - (pctOf(b) ?? 0)) : [];
-    const next = low.length && Date.now() - startedAt < GATE_REPLACE_BEFORE_MS ? spares.slice(0, low.length * GATE_SPARES_PER_LOW) : [];
+    // Each place given up is offered first to reserves of its own kind of role and level, so the drop keeps the finder's mix.
+    const next = low.length && Date.now() - startedAt < GATE_REPLACE_BEFORE_MS
+      ? sparesFor(low, spares, searched || { titles: [] }).slice(0, low.length * GATE_SPARES_PER_LOW) : [];
     if (next.length) {
       await researchAll(next);
       // The model gone halfway: what was judged stands, and nobody comes in unjudged.
       if (await judge(next)) {
         gate.judged = verdicts.size;
-        const good = next.filter(item => (pctOf(item) ?? -1) >= min).sort((a, b) => (pctOf(b) ?? 0) - (pctOf(a) ?? 0)).slice(0, low.length);
+        const passed = next.filter(item => (pctOf(item) ?? -1) >= min).sort((a, b) => (pctOf(b) ?? 0) - (pctOf(a) ?? 0));
+        const good = pairReplacements(low, passed, searched || { titles: [] });
         const out = new Set(low.slice(0, good.length).map(item => item.leadId));
         chosen = [...chosen.filter(item => !out.has(item.leadId)), ...good];
         gate.replaced = good.length;
