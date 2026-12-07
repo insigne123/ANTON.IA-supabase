@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { DEFAULT_DROP_PLAN, levelCaps, levelShares, titleLevel, accountsLine, assignDrops, companyDropCriteria, companyKey, companyKeys, criteriaKey, departmentLabel, dropAppHref, dropBulkHref, dropCampaignMessages, dropContactHref, dropInitials, dropTint, dropDay, dropEmailSection, dropSchedule, shortDay, dropFit, dropHabits, dropHref, dropPlanOf, followHabits, dropSubject, dropThreadSubject, exploreSlots, groupByDropSize, personDropPlanOf, planOfPerson, foreignDomain, groupDropPeople, inferCriteria, nextDropDay, personDropCriteria, pickRankedDrops, placeLabel, researchFacts, seniorityLabel, tidyCompany, tidyTitle, whyText, withoutSourceTalk, type DropCandidate, type DropCriteria, type DropScore } from './lead-drops';
+import { DEFAULT_DROP_PLAN, levelCaps, pairReplacements, sparesFor, levelShares, titleLevel, accountsLine, assignDrops, companyDropCriteria, companyKey, companyKeys, criteriaKey, departmentLabel, dropAppHref, dropBulkHref, dropCampaignMessages, dropContactHref, dropInitials, dropTint, dropDay, dropEmailSection, dropSchedule, shortDay, dropFit, dropHabits, dropHref, dropPlanOf, followHabits, dropSubject, dropThreadSubject, exploreSlots, groupByDropSize, personDropPlanOf, planOfPerson, foreignDomain, groupDropPeople, inferCriteria, nextDropDay, personDropCriteria, pickRankedDrops, placeLabel, researchFacts, seniorityLabel, tidyCompany, tidyTitle, whyText, withoutSourceTalk, type DropCandidate, type DropCriteria, type DropScore } from './lead-drops';
 
 const criteria: DropCriteria = { titles: ['Gerente de Personas'], industries: ['retail'], locations: ['Chile'], sizes: [], source: 'perfil' };
 const candidate = (id: string, company: string, extra: Partial<DropCandidate> = {}): DropCandidate => ({
@@ -614,6 +614,31 @@ test('a drop mixes the kinds of role of the customer', () => {
   assert.deepEqual(titlesOf(operations, 3), ['Chief of Operations', 'Chief of Operations', 'Chief of Operations'], 'with nobody of another kind, the best there is');
   // A customer of one kind of role is chosen by score alone, as before.
   assert.deepEqual(titlesOf([...operations, ...people], 3, { ...own, titles: ['Jefe de Operaciones'] }), ['Chief of Operations', 'Chief of Operations', 'Chief of Operations']);
+});
+
+test('the judge\'s replacements keep the drop\'s mix: each place goes to a reserve of its own kind of role and level', () => {
+  // 7 Dec 2026: three replacements taken from the first reserves left a drop mixed by the finder with five heads of operations of six.
+  const own: DropCriteria = { ...criteria, titles: ['Gerente de Personas', 'Jefe de Reclutamiento y Selección', 'Jefe de Operaciones'] };
+  const item = (id: string, title: string) => ({ leadId: `l${id}`, title });
+  const low = [item('1', 'Gerente de Personas'), item('2', 'Jefa de Selección')];
+  const spares = [item('11', 'Chief of Operations'), item('12', 'COO'), item('13', 'Head of Human Resources'), item('14', 'Jefe de Reclutamiento'), item('15', 'Analista de Selección')];
+  assert.deepEqual(sparesFor(low, spares, own).map(spare => spare.title),
+    ['Head of Human Resources', 'Jefe de Reclutamiento', 'Analista de Selección', 'Chief of Operations', 'COO'],
+    'same kind and level first, then same kind at another level, then the finder\'s order');
+  // The judge passed only some, the best first.
+  assert.deepEqual(pairReplacements(low, [item('11', 'Chief of Operations'), item('15', 'Analista de Selección'), item('13', 'Head of Human Resources')], own)
+    .map(spare => spare.title), ['Head of Human Resources', 'Analista de Selección'], 'of its kind, even at another level, before operations');
+  assert.deepEqual(pairReplacements(low, [item('11', 'Chief of Operations')], own).map(spare => spare.title), ['Chief of Operations'],
+    'with nobody of its kind, the best left: a place is never left empty for the mix');
+  assert.deepEqual(pairReplacements(low, [], own), []);
+  // «COO» is of operations: it counts against operations\' share of a drop.
+  const scores = new Map<string, DropScore>();
+  const scored = (id: string, title: string, score: number) => { const one = candidate(id, `Empresa ${id}`, { title }); scores.set(one.leadId, { titleClass: 'exact', score }); return one; };
+  const pool = [scored('1', 'COO', 90), scored('2', 'Chief Operating Officer', 88), scored('3', 'Chief of Operations', 86), scored('4', 'Gerente de Personas', 70),
+    scored('5', 'Jefe de Reclutamiento', 66), scored('6', 'Gerente de RRHH', 64)];
+  const picked = pickRankedDrops(pool, ['ana'], none(), 6, { criteriaOf: () => own, scoreOf: (_person, one) => scores.get(one.leadId) ?? null }).get('ana')!.map(one => one.title);
+  assert.deepEqual(picked, ['COO', 'Chief Operating Officer', 'Gerente de Personas', 'Jefe de Reclutamiento', 'Gerente de RRHH', 'Chief of Operations'],
+    'two of operations while there are others: the third comes last, when nobody else is left');
 });
 
 test('someone who calls gets first, among contacts as good, the ones whose direct phone the search has', () => {

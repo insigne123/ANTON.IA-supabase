@@ -345,7 +345,9 @@ const LEVELS = new Set(['gerente', 'subgerente', 'jefe', 'jefa', 'director', 'di
 const AREA_WORDS: Record<string, string> = { operation: 'operacion', recruitment: 'reclutamiento', recruiting: 'reclutamiento', recruiter: 'reclutamiento',
   reclutador: 'reclutamiento', reclutadora: 'reclutamiento', selection: 'seleccion', safety: 'seguridad', security: 'seguridad', risk: 'riesgo', prevention: 'prevencion',
   sale: 'venta', logistic: 'logistica', finance: 'finanza', training: 'capacitacion', maintenance: 'mantencion', mantenimiento: 'mantencion', quality: 'calidad',
-  purchasing: 'compra', procurement: 'compra', plant: 'planta', mining: 'mineria' };
+  purchasing: 'compra', procurement: 'compra', plant: 'planta', mining: 'mineria',
+  // «COO» and «Chief Operating Officer» are of operations (7 Dec 2026: four of six of someone's contacts, counted as no area at all).
+  coo: 'operacion', operating: 'operacion', cfo: 'finanza' };
 const ENGLISH_LINKING = new Set(['and', 'the', 'for', 'with']);
 const singular = (word: string) => word.length > 5 && word.endsWith('iones') ? word.slice(0, -2) : word.length > 4 && word.endsWith('s') ? word.slice(0, -1) : word;
 function wordsOf(values: string[], withoutLevels: boolean, synonyms = true) {
@@ -708,6 +710,47 @@ function areaOf(title: string | null | undefined, areas: Array<Set<string>>) {
  * drop (pickRankedDrops): what a title of the customer's gets before the model reads it, a little under.
  */
 export const MIX_FLOOR = 55;
+
+/** What a contact's place in a drop is: the kind of role of the customer it is of (titleAreas) and its level (titleLevel). */
+function slotOf(title: string | null | undefined, areas: Array<Set<string>>) {
+  return { area: areas.length > 1 ? areaOf(title, areas) : -1, level: titleLevel(title) };
+}
+/**
+ * The reserves in the order the judge of the drop should read them (lead-drop-gate.ts, writeDrop): for each contact to replace,
+ * first one of its own kind of role and level, then one of its kind, then the rest as the finder ranked them. On 7 Dec 2026 the
+ * replacements came from the first reserves whatever their role, and a drop mixed by the finder ended with five heads of
+ * operations of six.
+ */
+export function sparesFor<T extends { leadId: string; title?: string | null }>(low: T[], spares: T[], criteria: Pick<DropCriteria, 'titles'>): T[] {
+  const areas = titleAreas(criteria.titles);
+  const used = new Set<string>(), out: T[] = [];
+  const take = (fits: (slot: ReturnType<typeof slotOf>, mine: ReturnType<typeof slotOf>) => boolean) => {
+    for (const item of low) {
+      const mine = slotOf(item.title, areas);
+      const spare = spares.find(candidate => !used.has(candidate.leadId) && fits(slotOf(candidate.title, areas), mine));
+      if (spare) { used.add(spare.leadId); out.push(spare); }
+    }
+  };
+  take((slot, mine) => slot.area === mine.area && slot.level === mine.level);
+  take((slot, mine) => slot.area === mine.area);
+  return [...out, ...spares.filter(spare => !used.has(spare.leadId))];
+}
+/**
+ * Who takes each place given up (`low`, the lowest first), from the replacements the judge passed (`good`, the best first): one
+ * of the same kind of role and level, else of the same kind, else the best left. At most one for each place.
+ */
+export function pairReplacements<T extends { leadId: string; title?: string | null }>(low: T[], good: T[], criteria: Pick<DropCriteria, 'titles'>): T[] {
+  const areas = titleAreas(criteria.titles);
+  const left = [...good], out: T[] = [];
+  for (const item of low) {
+    if (!left.length) break;
+    const mine = slotOf(item.title, areas);
+    const index = [left.findIndex(spare => { const slot = slotOf(spare.title, areas); return slot.area === mine.area && slot.level === mine.level; }),
+      left.findIndex(spare => slotOf(spare.title, areas).area === mine.area), 0].find(found => found >= 0)!;
+    out.push(...left.splice(index, 1));
+  }
+  return out;
+}
 /** How many of a drop are roles next to the customer's («explore»): none in a drop of one or two, about three in ten of a larger one. */
 export const exploreSlots = (size: number) => (size >= 3 ? Math.max(1, Math.round(size * 0.3)) : 0);
 
