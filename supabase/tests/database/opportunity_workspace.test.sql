@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path=extensions,public,pg_catalog;
-select plan(26);
+select plan(32);
 insert into auth.users(id,email) values
  ('d1000000-0000-4000-8000-000000000001','op-admin@antonia.test'),('d1000000-0000-4000-8000-000000000002','op-member@antonia.test'),('d1000000-0000-4000-8000-000000000003','op-other@antonia.test');
 insert into organizations(id,name) values('d2000000-0000-4000-8000-000000000001','Opportunity test'),('d2000000-0000-4000-8000-000000000002','Other opportunity test');
@@ -40,5 +40,16 @@ select ok(not (opportunity_budget_reserve('d2000000-0000-4000-8000-000000000001'
 update opportunity_budget_months set spent_micro_usd=19995000 where organization_id='d2000000-0000-4000-8000-000000000001';
 select ok(not (opportunity_budget_reserve('d2000000-0000-4000-8000-000000000001','d4000000-0000-4000-8000-000000000001','two','evaluation',10000,'d5000000-0000-4000-8000-000000000001')->>'admitted')::boolean,'global cap counts pending exposure');
 select throws_ok($$select opportunity_budget_reserve('d2000000-0000-4000-8000-000000000001','d4000000-0000-4000-8000-000000000001','stale','evaluation',10000,'d5000000-0000-4000-8000-000000000002')$$,'P0001','OPPORTUNITY_JOB_REQUIRED','old lease cannot spend');
+-- «Gestor de Oportunidades» (21 Dec 2026): a member an admin lets see and work every opportunity, without being an admin.
+insert into auth.users(id,email) values ('d1000000-0000-4000-8000-000000000004','op-manager@antonia.test');
+insert into organization_members(organization_id,user_id,role) values ('d2000000-0000-4000-8000-000000000001','d1000000-0000-4000-8000-000000000004','member');
+select ok(not opportunity_manages('d2000000-0000-4000-8000-000000000001','d1000000-0000-4000-8000-000000000004'),'a member does not manage Oportunidades');
+insert into commercial_opportunity_members(organization_id,user_id,granted_by) values ('d2000000-0000-4000-8000-000000000001','d1000000-0000-4000-8000-000000000004','d1000000-0000-4000-8000-000000000001');
+select ok(opportunity_manages('d2000000-0000-4000-8000-000000000001','d1000000-0000-4000-8000-000000000004'),'a Gestor de Oportunidades manages them');
+select ok(opportunity_can_read('d2000000-0000-4000-8000-000000000001','d1000000-0000-4000-8000-000000000004','d3000000-0000-4000-8000-000000000001'),'a manager reads every opportunity');
+select is((select count(*)::int from opportunity_workspace_list('d2000000-0000-4000-8000-000000000001','d1000000-0000-4000-8000-000000000004','all','',0)),1,'a manager lists every opportunity');
+select lives_ok($$select opportunity_assign('d2000000-0000-4000-8000-000000000001','d1000000-0000-4000-8000-000000000004','d3000000-0000-4000-8000-000000000001',2,null,array['d1000000-0000-4000-8000-000000000002']::uuid[],null,'Prepare the offer',null)$$,'a manager assigns');
+insert into commercial_opportunity_members(organization_id,user_id) values ('d2000000-0000-4000-8000-000000000002','d1000000-0000-4000-8000-000000000002');
+select ok(not opportunity_manages('d2000000-0000-4000-8000-000000000002','d1000000-0000-4000-8000-000000000002'),'a grant counts only for a member of that organization');
 select * from finish();
 rollback;

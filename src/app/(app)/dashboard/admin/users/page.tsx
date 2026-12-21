@@ -67,8 +67,11 @@ const ROLE_LABELS: Record<OrganizationRole, string> = {
 };
 const EMPTY_PEOPLE: AdminReportingUser[] = [];
 
-/** Who may open «Oportunidades» (Plan 15): the members an admin let in and the ones from ANTON.IA's own list. */
-type OpportunityAccess = { granted: Set<string>; listed: Set<string> };
+/**
+ * Who may open «Oportunidades» (Plan 15): the members an admin let in and the ones from ANTON.IA's own list. With the workspace
+ * on (`manager`), everyone opens it and the switch says who is «Gestor de Oportunidades»: sees every opportunity, not only theirs.
+ */
+type OpportunityAccess = { granted: Set<string>; listed: Set<string>; manager: boolean };
 
 function dateInput(value: Date) {
   return value.toISOString().slice(0, 10);
@@ -158,8 +161,9 @@ function PeoplePageContent() {
   async function loadOpportunityAccess() {
     try {
       const response = await fetch('/api/dashboard/admin/opportunities', { cache: 'no-store' });
-      const data = await response.json().catch(() => null) as { available?: boolean; granted?: string[]; listed?: string[] } | null;
-      setOpportunityAccess(response.ok && data?.available ? { granted: new Set(data.granted || []), listed: new Set(data.listed || []) } : null);
+      const data = await response.json().catch(() => null) as { available?: boolean; mode?: string; granted?: string[]; listed?: string[] } | null;
+      setOpportunityAccess(response.ok && data?.available
+        ? { granted: new Set(data.granted || []), listed: new Set(data.listed || []), manager: data.mode === 'manager' } : null);
     } catch {
       setOpportunityAccess(null);
     }
@@ -181,8 +185,11 @@ function PeoplePageContent() {
         method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId: person.id, enabled }),
       });
       if (!response.ok) throw new Error((await response.json().catch(() => null))?.error || 'No pudimos cambiar el acceso.');
-      toast({ title: enabled ? `${person.name} ya puede usar Oportunidades` : `${person.name} ya no ve Oportunidades`,
-        description: enabled ? 'Aparece en su menú la próxima vez que abra ANTON.IA.' : 'Deja de verla en su menú y en Cowork.' });
+      toast(opportunityAccess.manager
+        ? { title: enabled ? `${person.name} ahora ve todas las oportunidades` : `${person.name} vuelve a ver solo sus oportunidades`,
+          description: enabled ? 'Puede revisarlas, asignarlas y trabajarlas. Sigue sin ver Administración ni los créditos.' : 'Ve las que tenga asignadas.' }
+        : { title: enabled ? `${person.name} ya puede usar Oportunidades` : `${person.name} ya no ve Oportunidades`,
+          description: enabled ? 'Aparece en su menú la próxima vez que abra ANTON.IA.' : 'Deja de verla en su menú y en Cowork.' });
     } catch (failure) {
       apply(!enabled);
       toast({ title: 'No se guardó el cambio', description: failure instanceof Error ? failure.message : undefined, variant: 'destructive' });
@@ -194,18 +201,22 @@ function PeoplePageContent() {
   // Called as a function, not mounted as a component: the switch keeps its focus when its state changes.
   function opportunityAccessControl(person: AdminReportingUser, compact = false) {
     if (!opportunityAccess) return null;
-    const listed = opportunityAccess.listed.has(person.id);
-    const checked = listed || opportunityAccess.granted.has(person.id);
+    // An owner or admin already sees every opportunity: the switch shows it, and only members can be made «Gestor».
+    const byRole = opportunityAccess.manager && (person.role === 'owner' || person.role === 'admin');
+    const listed = !opportunityAccess.manager && opportunityAccess.listed.has(person.id);
+    const fixed = listed || byRole;
+    const checked = fixed || opportunityAccess.granted.has(person.id);
     const id = `opportunities-${person.id}${compact ? '-compact' : ''}`;
-    const note = listed ? 'Incluida por ANTON.IA' : !person.emailConfirmed ? 'Confirma su correo primero' : null;
+    const note = byRole ? 'Por su rol' : listed ? 'Incluida por ANTON.IA' : !person.emailConfirmed ? 'Confirma su correo primero' : null;
+    const label = opportunityAccess.manager ? 'Ve todas las oportunidades' : 'Oportunidades';
     return (
       <div className={cn('flex items-center gap-2', compact && 'justify-between')}>
-        {compact ? <label htmlFor={id} className="text-xs font-medium text-foreground">Oportunidades</label> : null}
+        {compact ? <label htmlFor={id} className="text-xs font-medium text-foreground">{label}</label> : null}
         <div className="flex items-center gap-2">
           {note ? <span className="text-[11px] text-muted-foreground">{note}</span> : null}
-          <Switch id={id} checked={checked} disabled={listed || !person.emailConfirmed || savingAccess.has(person.id)}
+          <Switch id={id} checked={checked} disabled={fixed || !person.emailConfirmed || savingAccess.has(person.id)}
             onCheckedChange={value => void changeOpportunityAccess(person, value)}
-            aria-label={compact ? undefined : `Oportunidades para ${person.name}`} />
+            aria-label={compact ? undefined : `${label}: ${person.name}`} />
         </div>
       </div>
     );
@@ -448,7 +459,7 @@ function PeoplePageContent() {
                 </div>
                 <div className="hidden xl:block">
                   <Table aria-label="Personas de la organización">
-                    <TableHeader><TableRow><TableHead className="pl-6">Persona</TableHead><TableHead>Rol</TableHead><TableHead>Equipo principal</TableHead><TableHead>Actividad</TableHead><TableHead className="text-right">Contactos</TableHead><TableHead className="text-right">Respuestas</TableHead><TableHead className="text-right">Tasa</TableHead>{opportunityAccess ? <TableHead>Oportunidades</TableHead> : null}<TableHead className="w-16"><span className="sr-only">Acciones</span></TableHead></TableRow></TableHeader>
+                    <TableHeader><TableRow><TableHead className="pl-6">Persona</TableHead><TableHead>Rol</TableHead><TableHead>Equipo principal</TableHead><TableHead>Actividad</TableHead><TableHead className="text-right">Contactos</TableHead><TableHead className="text-right">Respuestas</TableHead><TableHead className="text-right">Tasa</TableHead>{opportunityAccess ? <TableHead>{opportunityAccess.manager ? 'Ve todas las oportunidades' : 'Oportunidades'}</TableHead> : null}<TableHead className="w-16"><span className="sr-only">Acciones</span></TableHead></TableRow></TableHeader>
                     <TableBody>{filteredPeople.map((person) => <TableRow key={person.id}><TableCell className="pl-6"><div className="flex min-w-[210px] items-center gap-3"><Avatar className="h-9 w-9 border border-border/60"><AvatarImage src={person.avatarUrl || undefined} alt="" /><AvatarFallback className="text-[11px]">{initials(person.name)}</AvatarFallback></Avatar><div className="min-w-0"><Link href={`/dashboard/admin/users/${person.id}`} className="block max-w-[210px] truncate font-medium hover:underline">{person.name}</Link><span className="block max-w-[210px] truncate text-xs text-muted-foreground">{person.email}</span>{!person.emailConfirmed ? <span className="mt-0.5 block text-[11px] text-cw-warning">Correo pendiente</span> : null}</div></div></TableCell><TableCell><Badge variant={roleBadgeVariant(person.role)} className="font-normal">{ROLE_LABELS[person.role]}</Badge></TableCell><TableCell className="text-muted-foreground">{primaryTeam(person)?.name || 'Sin equipo'}</TableCell><TableCell><span className={cn('inline-flex items-center gap-1.5 text-sm', !person.lastActivityAt && 'text-muted-foreground')}><Clock3 className="h-3.5 w-3.5" aria-hidden="true" />{formatActivity(person.lastActivityAt)}</span></TableCell><TableCell className="text-right font-medium tabular-nums">{formatNumber(person.metrics.contacted)}</TableCell><TableCell className="text-right font-medium tabular-nums">{formatNumber(person.metrics.replies)}</TableCell><TableCell className="text-right font-medium tabular-nums">{formatPercent(person.metrics.responseRate)}</TableCell>{opportunityAccess ? <TableCell>{opportunityAccessControl(person)}</TableCell> : null}<TableCell><PersonMenu person={person} /></TableCell></TableRow>)}</TableBody>
                   </Table>
                 </div>

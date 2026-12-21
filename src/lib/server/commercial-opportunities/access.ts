@@ -1,8 +1,10 @@
 import { AuthError, requireAuth, type AuthContext } from '@/lib/server/auth-utils';
 import { getSupabaseAdminClient } from '@/lib/server/supabase-admin';
-import { canUseOpportunities } from './grants';
+import { canUseOpportunities, isOpportunityManager } from './grants';
 
-export type OpportunitiesContext = AuthContext & { admin: ReturnType<typeof getSupabaseAdminClient> };
+export type OpportunitiesContext = AuthContext & { admin: ReturnType<typeof getSupabaseAdminClient>;
+  /** The role inside «Oportunidades»: 'admin' for a «Gestor de Oportunidades» who is a member of the organization (opportunityScope). */
+  opportunityRole?: string };
 
 /**
  * «Oportunidades» exists only for the accounts that may use it in their active organization: any other signed-in account
@@ -20,5 +22,7 @@ export async function requireOpportunitiesUser(): Promise<AuthContext> {
  */
 export async function requireOpportunitiesAccess(): Promise<OpportunitiesContext> {
   const auth = await requireOpportunitiesUser();
-  return { ...auth, admin: getSupabaseAdminClient() };
+  const admin = getSupabaseAdminClient();
+  const manager = await isOpportunityManager(admin, auth.organizationId, auth.user.id, auth.organizationRole);
+  return { ...auth, admin, opportunityRole: manager ? (auth.organizationRole === 'owner' ? 'owner' : 'admin') : auth.organizationRole };
 }

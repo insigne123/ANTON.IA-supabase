@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { canUseOpportunities } from '@/lib/server/commercial-opportunities/grants';
+import { canUseOpportunities, isOpportunityManager } from '@/lib/server/commercial-opportunities/grants';
 import { readWaitingOnAdmins } from '@/lib/server/commercial-opportunities/workspace-waiting';
 import { isOpportunityAdmin, opportunityWorkspaceEnabled } from '@/lib/commercial-opportunities/workspace';
 import { opportunitiesToday, type OpportunitiesToday } from '@/lib/home/opportunities-today';
@@ -23,7 +23,7 @@ export async function readHomeOpportunities(client: SupabaseClient, user: { id: 
       .gte('deadline_at', now.toISOString()).lt('deadline_at', week).order('deadline_at').limit(200),
   ]);
   if (member.error || participations.error || reports.error || closing.error) throw new Error('No pudimos leer tus oportunidades.');
-  const admin = isOpportunityAdmin(member.data?.role);
+  const admin = isOpportunityAdmin(member.data?.role) || await isOpportunityManager(client, organizationId, user.id, member.data?.role);
   const mineIds = ((participations.data || []) as any[]).map(row => String(row.opportunity_id));
   const closingIds = admin ? ((closing.data || []) as any[]).map(row => String(row.id)) : [];
   const lookup = [...new Set([...mineIds, ...closingIds])];
