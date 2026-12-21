@@ -68,6 +68,11 @@ La pestaña «Licitaciones y Compra Ágil» busca con el ticket propio de cada p
   - quien viene de la lista aparece como «Incluida por ANTON.IA», sin poder quitarse desde ahí;
   - sin correo confirmado, el interruptor queda apagado con «Confirma su correo primero»;
   - mientras la tabla no exista, la columna no aparece y vale solo la lista.
+- **Gestor de Oportunidades** (21 dic 2026, migración `20261221120000`), con el espacio de trabajo encendido:
+  - todo miembro confirmado de la organización entra; un miembro ve solo las oportunidades que tiene asignadas;
+  - el interruptor pasa a llamarse «Ve todas las oportunidades»: quien lo tiene encendido ve y trabaja todas, como un administrador, pero solo dentro de Oportunidades. En el resto de la app sigue siendo miembro: no ve Administración, créditos ni personas;
+  - propietarios y administradores lo tienen siempre, «Por su rol»;
+  - la base responde lo mismo con `opportunity_manages(org, user)`, que usan todas las funciones `opportunity_*` que antes preguntaban por el rol.
 - **El servidor lo comprueba en tres lugares:**
   - la página (`src/app/(app)/opportunities/page.tsx`);
   - cada ruta de `/api/commercial-opportunities`;

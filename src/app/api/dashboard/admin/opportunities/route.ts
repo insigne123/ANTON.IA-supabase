@@ -25,12 +25,18 @@ async function memberIds(supabase: Supabase, organizationId: string) {
  * Who may open «Oportunidades» in the admin's organization (Plan 15): the members an owner or admin let in, and the ones
  * that come from ANTON.IA's own list (OPPORTUNITIES_ALLOWED_EMAILS), which this panel shows but cannot remove. Only ids of
  * this organization's members leave the server, never the list itself. `available: false` until the table exists.
+ *
+ * With the workspace on, every member opens «Oportunidades» and sees what they are assigned; the same switch then says who is
+ * «Gestor de Oportunidades» (`mode: 'manager'`, 21 Dec 2026): sees and works every opportunity without being an admin.
  */
 export async function GET() {
   try {
     const auth = await requireAdminDashboardAccess();
-    if(opportunityWorkspaceEnabled())return NextResponse.json({available:false,granted:[],listed:[],assignmentBased:true},{headers:noStore});
     if (!(await opportunitiesGrantsAvailable(auth.supabase))) return NextResponse.json({ available: false, granted: [], listed: [] }, { headers: noStore });
+    if (opportunityWorkspaceEnabled()) {
+      const [ids, granted] = await Promise.all([memberIds(auth.supabase, auth.organizationId), opportunitiesGrantedUserIds(auth.supabase, auth.organizationId)]);
+      return NextResponse.json({ available: true, mode: 'manager', granted: ids.filter(id => granted.has(id)), listed: [] }, { headers: noStore });
+    }
     const [ids, granted] = await Promise.all([memberIds(auth.supabase, auth.organizationId), opportunitiesGrantedUserIds(auth.supabase, auth.organizationId)]);
     const listed: string[] = [];
     for (let index = 0; index < ids.length; index += 8) {
@@ -47,11 +53,10 @@ export async function GET() {
   }
 }
 
-/** Gives or takes away one member's access. The member must belong to the admin's organization. */
+/** Gives or takes away one member's access (with the workspace on, «Gestor de Oportunidades»). The member must belong to the admin's organization. */
 export async function PUT(request: NextRequest) {
   try {
     const auth = await requireAdminDashboardAccess();
-    if(opportunityWorkspaceEnabled())return NextResponse.json({error:'El acceso ahora se administra asignando participantes a cada oportunidad.'},{status:409,headers:noStore});
     const body = await request.json().catch(() => ({}));
     const userId = String(body?.userId || '').trim();
     if (!UUID_RE.test(userId) || typeof body?.enabled !== 'boolean') {

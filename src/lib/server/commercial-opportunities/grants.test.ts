@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { canUseOpportunities, opportunitiesGrantedUserIds, opportunitiesGrantsAvailable, setOpportunitiesGrant } from './grants';
+import { canUseOpportunities, isOpportunityManager, opportunitiesGrantedUserIds, opportunitiesGrantsAvailable, setOpportunitiesGrant } from './grants';
 
 type Row = Record<string, any>;
 const confirmed = '2026-09-01T00:00:00Z';
@@ -68,4 +68,14 @@ test('giving access twice keeps one row, and taking it away removes only that pe
   await setOpportunitiesGrant(client, { organizationId: 'org', userId: 'ana', grantedBy: 'nico', enabled: false });
   assert.deepEqual([...await opportunitiesGrantedUserIds(client, 'org')], []);
   assert.deepEqual(rows, [{ organization_id: 'otra', user_id: 'ana' }], 'the other organization keeps its access');
+});
+
+test('owners, admins and the members an admin made manager see every opportunity; anyone else, or any failure, does not', async () => {
+  const client = fakeClient([{ organization_id: 'org', user_id: 'ana' }]);
+  assert.equal(await isOpportunityManager(client, 'org', 'nico', 'owner'), true);
+  assert.equal(await isOpportunityManager(client, 'org', 'sofia', 'admin'), true);
+  assert.equal(await isOpportunityManager(client, 'org', 'ana', 'member'), true, 'made manager in this organization');
+  assert.equal(await isOpportunityManager(client, 'otra', 'ana', 'member'), false, 'not in another organization');
+  assert.equal(await isOpportunityManager(client, 'org', 'luis', 'member'), false);
+  assert.equal(await isOpportunityManager(fakeClient('missing'), 'org', 'ana', 'member'), false, 'a failure reads as no');
 });

@@ -7,8 +7,9 @@ export async function requireOpportunityWorkspace() {
   if (!opportunityWorkspaceEnabled()) throw new AuthError('Not Found', 404);
   return requireOpportunitiesAccess();
 }
-export function opportunityScope(auth: { user: { id: string }; organizationId: string; organizationRole?: string }): WorkScope {
-  return { organizationId: auth.organizationId, userId: auth.user.id, role: auth.organizationRole };
+/** The role a request acts with inside «Oportunidades»: a «Gestor de Oportunidades» acts as an admin here, and only here. */
+export function opportunityScope(auth: { user: { id: string }; organizationId: string; organizationRole?: string; opportunityRole?: string }): WorkScope {
+  return { organizationId: auth.organizationId, userId: auth.user.id, role: auth.opportunityRole ?? auth.organizationRole };
 }
 export function assertOpportunityAdmin(scope: WorkScope) {
   if (!isOpportunityAdmin(scope.role)) throw new AuthError('Esta acción corresponde a un administrador.', 403);

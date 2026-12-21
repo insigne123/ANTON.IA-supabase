@@ -54,6 +54,23 @@ export async function canUseOpportunities(client: SupabaseClient, user: (Opportu
 }
 
 
+/**
+ * Whether someone sees and works every opportunity of the organization (21 Dec 2026): its owners and admins, and the members
+ * one of them made «Gestor de Oportunidades» from «Administración › Personas» (a row of commercial_opportunity_members). A
+ * manager is a member everywhere else in the app: no «Administración», no credits, no people. The database answers the same
+ * through opportunity_manages(). Any failure reads as no: the person keeps what they are assigned.
+ */
+export async function isOpportunityManager(client: SupabaseClient, organizationId: string, userId: string, role?: string | null) {
+  if (role === 'owner' || role === 'admin') return true;
+  if (!organizationId || !userId) return false;
+  try {
+    const { data, error } = await client.from(MEMBERS).select('user_id').eq('organization_id', organizationId).eq('user_id', userId).maybeSingle();
+    return !error && Boolean(data);
+  } catch {
+    return false;
+  }
+}
+
 /** Gives or takes away one member's access. The caller already checked that whoever asks is an owner or admin there. */
 export async function setOpportunitiesGrant(client: SupabaseClient, input: { organizationId: string; userId: string; grantedBy: string; enabled: boolean }) {
   const { error } = input.enabled
