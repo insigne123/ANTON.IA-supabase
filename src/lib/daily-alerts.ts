@@ -379,6 +379,6 @@ export function alertEmail(alert: DailyAlert, name: string, appUrl: string, drop
  * The email of a drop of several contacts, only about them (13 Nov 2026): its subject, each contact with its button, and nothing of
  * the rest of the day, which goes in its own email (server/daily-alerts.ts, deliverDailyAlert).
  */
-export function dropAlertEmail(name: string, appUrl: string, drop: NonNullable<AlertFacts['drop']>, options: { away?: boolean } = {}) {
+export function dropAlertEmail(name: string, appUrl: string, drop: NonNullable<AlertFacts['drop']>, options: { away?: boolean; team?: string | null } = {}) {
   return alertEmail({ subject: dropSubject(drop.items, options), lines: [] }, name, appUrl, drop, options);
 }

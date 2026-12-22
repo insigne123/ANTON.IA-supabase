@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { DEFAULT_DROP_PLAN, levelCaps, pairReplacements, sparesFor, levelShares, titleLevel, accountsLine, assignDrops, companyDropCriteria, companyKey, companyKeys, criteriaKey, departmentLabel, dropAppHref, dropBulkHref, dropCampaignMessages, dropContactHref, dropInitials, dropTint, dropDay, dropEmailSection, dropSchedule, shortDay, dropFit, dropHabits, dropHref, dropPlanOf, followHabits, dropSubject, dropThreadSubject, exploreSlots, groupByDropSize, personDropPlanOf, planOfPerson, foreignDomain, groupDropPeople, inferCriteria, nextDropDay, personDropCriteria, pickRankedDrops, placeLabel, researchFacts, seniorityLabel, tidyCompany, tidyTitle, whyText, withoutSourceTalk, type DropCandidate, type DropCriteria, type DropScore } from './lead-drops';
+import { DEFAULT_DROP_PLAN, levelCaps, pairReplacements, sparesFor, levelShares, titleLevel, accountsLine, assignDrops, companyDropCriteria, companyKey, companyKeys, criteriaKey, departmentLabel, dropAppHref, dropBulkHref, dropCampaignMessages, dropContactHref, dropInitials, dropTint, dropDay, dropEmailSection, dropSchedule, shortDay, dropFit, dropHabits, dropHref, dropPlanOf, followHabits, dropSubject, dropThreadSubject, dropWorkspaces, exploreSlots, groupByDropSize, personDropPlanOf, planOfPerson, foreignDomain, groupDropPeople, inferCriteria, nextDropDay, personDropCriteria, pickRankedDrops, placeLabel, researchFacts, seniorityLabel, tidyCompany, tidyTitle, whyText, withoutSourceTalk, type DropCandidate, type DropCriteria, type DropScore } from './lead-drops';
 
 const criteria: DropCriteria = { titles: ['Gerente de Personas'], industries: ['retail'], locations: ['Chile'], sizes: [], source: 'perfil' };
 const candidate = (id: string, company: string, extra: Partial<DropCandidate> = {}): DropCandidate => ({
@@ -176,6 +176,7 @@ test('the email table escapes what came from outside and links to the drop', () 
   assert.equal(dropSubject([item]), 'Tu contacto de hoy: Gerente en R&R');
   assert.equal(dropSubject([{ title: null, company: null }]), 'Tu contacto de hoy');
   assert.equal(dropSubject([item, item]), '2 contactos nuevos para ti');
+  assert.equal(dropSubject([item, item], { team: 'Andes Cursos' }), '2 contactos nuevos de Andes Cursos para ti', 'whoever gets them for two workspaces reads which');
   // The first reason it is worth it for what the person sells goes under the why; the rest are in the PDF.
   const advised = dropEmailSection([{ ...item, reasons: ['Revisa a cada persona que entra.', 'Otra.'] }], 'drop-1', 'https://app.antonia.ai/');
   assert.match(advised.html, /Calza\.<\/p><p[^>]*>Revisa a cada persona que entra\.<\/p><\/div><div[^>]*><table/);
@@ -221,9 +222,10 @@ test('a team\'s plan: how many contacts and on which days, and anything out of r
 test('a person\'s own plan: how many contacts they get whatever the team\'s, on the team\'s days unless they have their own (15 nov)', () => {
   const team = { size: 1, weekdays: [2, 3, 5] };
   assert.deepEqual(personDropPlanOf({ lead_drop_size: 6, lead_drop_weekdays: null, starts_on: '2026-11-16' }), { size: 6, weekdays: null, startsOn: '2026-11-16' });
+  assert.equal(personDropPlanOf({ lead_drop_size: 20 })?.size, 20, 'twice the most a team\'s plan may ask for');
   assert.deepEqual(personDropPlanOf({ lead_drop_size: 3, lead_drop_weekdays: [5, 1, 1], starts_on: '2026-11-16T03:00:00Z' }), { size: 3, weekdays: [1, 5], startsOn: '2026-11-16' });
   assert.deepEqual(personDropPlanOf({ lead_drop_size: 2, lead_drop_weekdays: [6, 7], starts_on: 'ayer' }), { size: 2, weekdays: null, startsOn: null }, 'days out of the working week are the team\'s');
-  for (const row of [null, undefined, {}, { lead_drop_size: 0 }, { lead_drop_size: 11 }, { lead_drop_size: 'seis' }]) assert.equal(personDropPlanOf(row as any), null);
+  for (const row of [null, undefined, {}, { lead_drop_size: 0 }, { lead_drop_size: 21 }, { lead_drop_size: 'seis' }]) assert.equal(personDropPlanOf(row as any), null);
   assert.deepEqual(planOfPerson(team, { size: 6, weekdays: null, startsOn: null }), { size: 6, weekdays: [2, 3, 5] });
   assert.deepEqual(planOfPerson(team, { size: 6, weekdays: [1, 2, 3, 4, 5], startsOn: null }), { size: 6, weekdays: [1, 2, 3, 4, 5] });
   assert.equal(planOfPerson(team, null), team);
@@ -667,4 +669,18 @@ test('the morning email offers the phones first to whoever asks for them with ev
   assert.ok(order(calls.text, 'Enriquecer los 3 con teléfono · 24 créditos', 'Solo sus correos · 3 créditos'), calls.text);
   assert.ok(calls.text.includes(`Enriquecer los 3 con teléfono · 24 créditos: ${dropBulkHref(link, true)}`) && calls.text.includes(`Solo sus correos · 3 créditos: ${dropBulkHref(link, false)}`));
   assert.ok(!calls.html.includes('Con sus teléfonos'), 'one main button, and the other way next to it');
+});
+
+test('one drop a day per person, in their largest team; one in each for whoever has a plan of their own in several (22 dic)', () => {
+  const members = [['a', 'ana'], ['b', 'ana'], ['b', 'ben'], ['b', 'eva'], ['a', 'eva'], ['c', 'eva']].map(([organizationId, userId]) => ({ organizationId, userId }));
+  const run = (owned: string[], done: Record<string, string[]> = {}, idle: string[] = []) => Object.fromEntries(dropWorkspaces(members, {
+    due: (org, user) => !idle.includes(`${org}:${user}`), owned: (org, user) => owned.includes(`${org}:${user}`),
+    done: new Map(Object.entries(done).map(([user, orgs]) => [user, new Set(orgs)])),
+  }));
+  assert.deepEqual(run([]), { ana: ['b'], ben: ['b'], eva: ['b'] }, 'as always: the one with most people');
+  assert.deepEqual(run(['a:ana']), { ana: ['b'], ben: ['b'], eva: ['b'] }, 'a plan of their own in one changes nothing');
+  assert.deepEqual(run(['a:eva', 'c:eva']), { ana: ['b'], ben: ['b'], eva: ['a', 'c'] }, 'theirs, and not the team plan of the third');
+  assert.deepEqual(run(['a:eva', 'c:eva'], { eva: ['a'], ana: ['a'] }), { ben: ['b'], eva: ['c'] }, 'a later run makes only the one missing; anyone else has theirs already');
+  assert.deepEqual(run(['a:eva', 'c:eva'], { eva: ['a', 'c'] }), { ana: ['b'], ben: ['b'] });
+  assert.deepEqual(run(['a:eva', 'c:eva'], {}, ['c:eva', 'b:eva']), { ana: ['b'], ben: ['b'], eva: ['a'] }, 'only one of theirs has contacts today');
 });

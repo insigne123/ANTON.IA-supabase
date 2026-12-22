@@ -317,6 +317,15 @@ test('a drop of several contacts is used from the inbox: its email and its PDF o
       assert.ok(String(branded.sent[1].html).includes('https://app.antonia.ai') && !String(branded.sent[1].html).includes('contactos.example.test'));
     } finally { delete process.env.LEAD_DROPS_PUBLIC_URL; }
 
+    // Whoever has a plan of their own in two workspaces gets an email from each: the subject says which, and its answers keep it.
+    const both = drop([contact('6accdbfcd5f5d80001cf6901', 'Pedro Araya'), contact('6accdbfcd5f5d80001cf6902', 'Luisa Soto')]) as any;
+    both.lead_drop_person_plans = [SCOPE.organizationId, 'org-otra'].map(organization_id => ({ organization_id, user_id: SCOPE.userId, lead_drop_size: 20, lead_drop_weekdays: [1, 2, 3, 4, 5], starts_on: null }));
+    both.organizations = [{ id: SCOPE.organizationId, name: 'Andes Cursos', lead_drop_size: 1, lead_drop_weekdays: [2, 3, 5] }];
+    const named = sender(), twice = memory(both, { unique: UNIQUE });
+    assert.deepEqual(await deliverDailyAlert(twice.client, SCOPE, { ...deps(named.send), now: TUESDAY }), { status: 'sent' });
+    assert.equal(named.sent[0].subject, '2 contactos nuevos de Andes Cursos para ti');
+    assert.equal(twice.tables.lead_drops[0].criteria.subject, '2 contactos nuevos de Andes Cursos para ti');
+
     // Only about the contacts: its own subject and nothing of the rest of the day. The person goes on from the inbox or from the app
     // (15 Nov 2026): all of them looked up at once, with their mobiles or without, or the same contacts in «Hoy».
     assert.equal(sent.length, 1);

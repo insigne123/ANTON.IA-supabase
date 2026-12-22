@@ -1,9 +1,9 @@
 import { NextResponse } from 'next/server';
 import { generateStructured } from '@/ai/openai-json';
 import { dayInZone } from '@/lib/admin/chile-time';
-import { DEFAULT_DROP_PLAN, dropDay, groupByDropSize, planOfPerson } from '@/lib/lead-drops';
+import { DEFAULT_DROP_PLAN, dropDay, dropWorkspaces, groupByDropSize, planOfPerson } from '@/lib/lead-drops';
 import { readAlertsEmail } from '@/lib/server/daily-alerts';
-import { FINDER_GROUP_MS, dropPlans, dropsEnabled, dropsMonthlyUsd, monthSpend, personDropPlans, personPlanKey, planOrganizationDrops, restingPeople, writeDrop } from '@/lib/server/lead-drops';
+import { DROP_WRITE_ROUND, FINDER_GROUP_MS, dropPlans, dropsEnabled, dropsMonthlyUsd, monthSpend, personDropPlans, personPlanKey, planOrganizationDrops, restingPeople, writeDrop } from '@/lib/server/lead-drops';
 import { dropBriefEnabled, researchDropContact } from '@/lib/server/lead-drop-research';
 import { canEmailEveryone, isTestAddress } from '@/lib/server/self-email';
 import { getSupabaseAdminClient } from '@/lib/server/supabase-admin';
@@ -22,7 +22,7 @@ const PARALLEL = 4;
 const ROUND_MS = 120_000;
 /**
  * A team with several contacts a day (organizations.lead_drop_size, 12 Nov 2026) has drops of six or more: a round takes at most
- * this many contacts (and PARALLEL drops), and a large drop writes all of its own at once, so it ends in one round too.
+ * this many contacts (and PARALLEL drops); a drop of more than DROP_WRITE_ROUND takes several, one after another.
  * Twelve since 18 Nov 2026 (two drops of six, or four of three): each drop now judges its contacts and may research replacements
  * before writing (lead-drop-gate.ts), so a round is longer and a run often has time for one only.
  */
@@ -35,7 +35,7 @@ const DROP_PARALLEL = 6;
  * each person's own when they have one (lead_drop_person_plans: some of a team get more contacts than the rest), first
  * finishes the drops an earlier run planned, then plans the missing ones, organization by organization, and writes
  * them while there is time. Only for whoever will get them by email (the alerts on, an address, and their own mailbox or the
- * reports mailbox), one drop per person in their team's workspace. The morning alert (8:00) carries what is ready.
+ * reports mailbox), one drop per person in their team's workspace, or one in each where they have a plan of their own. The morning alert (8:00) carries what is ready.
  * LEAD_DROPS_ENABLED=off stops it. The search is Apollo's free one (LEAD_DROPS_PROVIDER=apify goes back to Leads Finder,
  * whose spend LEAD_DROPS_MONTHLY_USD caps in the month).
  * A manual run (same secret) may name `userIds` in its body: only they are prepared, whether or not they get emails, so
@@ -74,15 +74,18 @@ export async function POST(request: Request) {
     if (pending.error) throw new Error('pending');
     // A row without contacts is being searched from «Hoy» (pullDrop): that request completes it.
     const rows = ((pending.data || []) as any[]).filter(row => Array.isArray(row.items) && row.items.length);
-    for (let start = 0; start < rows.length && timeLeft() > ROUND_MS;) {
-      // A round: up to PARALLEL drops and ROUND_CONTACTS contacts (one drop at least, however large).
-      let end = start + 1, contacts = rows[start].items.length;
-      while (end < rows.length && end - start < PARALLEL && contacts + rows[end].items.length <= ROUND_CONTACTS) contacts += rows[end++].items.length;
-      await Promise.all(rows.slice(start, end).map(async row => {
-        try { await writeDrop(admin, row, { generate, now, research, parallel: Math.max(3, Math.min(DROP_PARALLEL, row.items.length)) }); result.written++; }
-        catch { result.failed++; }
+    // What a drop writes in one round: a larger one goes on in the next, after the drops that were waiting (DROP_WRITE_ROUND).
+    const load = (row: any) => Math.min(DROP_WRITE_ROUND, row.items.length);
+    while (rows.length && timeLeft() > ROUND_MS) {
+      // A round: up to PARALLEL drops and ROUND_CONTACTS contacts.
+      let end = 1, contacts = load(rows[0]);
+      while (end < rows.length && end < PARALLEL && contacts + load(rows[end]) <= ROUND_CONTACTS) contacts += load(rows[end++]);
+      await Promise.all(rows.splice(0, end).map(async row => {
+        try {
+          const { left } = await writeDrop(admin, row, { generate, now, research, parallel: Math.max(3, Math.min(DROP_PARALLEL, row.items.length)) });
+          if (left) rows.push(left); else result.written++;
+        } catch { result.failed++; }
       }));
-      start = end;
     }
   };
 
@@ -91,40 +94,40 @@ export async function POST(request: Request) {
     if (timeLeft() > 90_000) {
       const [members, existing, tokens]: any[] = await Promise.all([
         admin.from('organization_members').select('organization_id,user_id,created_at').order('created_at').limit(5000),
-        admin.from('lead_drops').select('user_id').eq('drop_date', today).limit(5000),
+        admin.from('lead_drops').select('organization_id,user_id').eq('drop_date', today).limit(5000),
         admin.from('provider_tokens').select('user_id,provider').in('provider', ['google', 'outlook']).limit(5000),
       ]);
       if (members.error || existing.error || tokens.error) return NextResponse.json({ error: 'No pudimos leer a quién preparar.' }, { status: 503, headers });
-      const done = new Set((existing.data || []).map((row: any) => String(row.user_id)));
+      const done = new Map<string, Set<string>>();
+      for (const row of existing.data || []) done.set(String(row.user_id), (done.get(String(row.user_id)) || new Set<string>()).add(String(row.organization_id)));
       const mailbox = new Set((tokens.data || []).map((row: any) => String(row.user_id)));
       const sender = canEmailEveryone();
       const ids = [...new Set<string>((members.data || []).map((row: any) => String(row.user_id)))]
-        .filter(id => !done.has(id) && (only ? only.has(id) : sender || mailbox.has(id)));
+        .filter(id => (only ? only.has(id) : sender || mailbox.has(id)));
       const reachable = new Set<string>();
       for (let start = 0; start < ids.length; start += 200) {
         const profiles: any = await admin.from('profiles').select('id,email,signatures').in('id', ids.slice(start, start + 200));
         if (profiles.error) return NextResponse.json({ error: 'No pudimos leer a quién preparar.' }, { status: 503, headers });
         for (const row of profiles.data || []) if (only || (String(row.email || '').trim() && !isTestAddress(row.email) && readAlertsEmail(row.signatures))) reachable.add(String(row.id));
       }
-      // One drop per person, in the workspace of their team: of those with contacts today, the one with most people, or the first they joined.
-      const size = new Map<string, number>();
-      for (const row of members.data || []) size.set(String(row.organization_id), (size.get(String(row.organization_id)) || 0) + 1);
-      const home = new Map<string, string>();
-      for (const row of members.data || []) {
-        const userId = String(row.user_id), org = String(row.organization_id);
-        if (!reachable.has(userId) || !dropDay(now, planOf(org, userId))) continue;
-        if (pinned) { if (org === pinned) home.set(userId, org); continue; }
-        const current = home.get(userId);
-        if (!current || (size.get(org) || 0) > (size.get(current) || 0)) home.set(userId, org);
-      }
+      // One drop per person, in the workspace of their team; one in each for whoever has a plan of their own in several (dropWorkspaces).
+      const homes = dropWorkspaces((members.data || []).map((row: any) => ({ organizationId: String(row.organization_id), userId: String(row.user_id) })), {
+        due: (organizationId, userId) => reachable.has(userId) && (!pinned || organizationId === pinned) && dropDay(now, planOf(organizationId, userId)),
+        owned: (organizationId, userId) => own.has(personPlanKey(organizationId, userId)), done,
+      });
       // Audit B3: whoever left the last six unopened rests two weeks (restingFromDrops); a run asked for by name never skips anyone.
-      // A plan of one's own starts the count again: what was left unopened before it began does not rest anyone.
+      // A plan of one's own starts the count again: what was left unopened before it began does not rest anyone (the last one to begin).
       const since = new Map<string, string>();
-      for (const [userId, org] of home) { const from = own.get(personPlanKey(org, userId))?.startsOn; if (from) since.set(userId, from); }
-      const resting = only ? new Set<string>() : await restingPeople(admin, [...home.keys()], now, since);
+      for (const [userId, workspaces] of homes) {
+        const from = workspaces.map(organizationId => own.get(personPlanKey(organizationId, userId))?.startsOn || '').sort().at(-1);
+        if (from) since.set(userId, from);
+      }
+      const resting = only ? new Set<string>() : await restingPeople(admin, [...homes.keys()], now, since);
       result.resting = resting.size;
       const byOrg = new Map<string, string[]>();
-      for (const [userId, org] of home) if (!resting.has(userId)) byOrg.set(org, [...(byOrg.get(org) || []), userId]);
+      for (const [userId, workspaces] of homes) {
+        if (!resting.has(userId)) for (const organizationId of workspaces) byOrg.set(organizationId, [...(byOrg.get(organizationId) || []), userId]);
+      }
       let spent = await monthSpend(admin, now);
       const budget = dropsMonthlyUsd();
       for (const [organizationId, people] of byOrg) {

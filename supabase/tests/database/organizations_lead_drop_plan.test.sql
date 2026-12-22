@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public, pg_catalog;
 
-select plan(11);
+select plan(13);
 
 insert into auth.users (id, email) values ('d7000000-0000-4000-8000-000000000001', 'drop-plan-owner@antonia.test');
 insert into public.organizations (id, name) values ('d7100000-0000-4000-8000-000000000001', 'Drop Plan Team');
@@ -35,6 +35,16 @@ select throws_ok(
 select throws_ok(
   $$update public.organizations set lead_drop_weekdays = '{5,6}' where id = 'd7100000-0000-4000-8000-000000000001'$$,
   '23514', null, 'never on a weekend'
+);
+
+-- One person's own plan may ask for twice as many (20261222120000).
+select lives_ok(
+  $$insert into public.lead_drop_person_plans (organization_id, user_id, lead_drop_size) values ('d7100000-0000-4000-8000-000000000001', 'd7000000-0000-4000-8000-000000000001', 20)$$,
+  'a person may get twenty contacts'
+);
+select throws_ok(
+  $$update public.lead_drop_person_plans set lead_drop_size = 21 where organization_id = 'd7100000-0000-4000-8000-000000000001'$$,
+  '23514', null, 'and never more than twenty'
 );
 
 -- A person of the team, through the API, cannot change it; the rest of their row they still can.

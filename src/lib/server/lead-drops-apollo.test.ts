@@ -466,10 +466,10 @@ test('each contact is researched before it is written: the brief is kept, its fa
 const gateCompanies = ['Ripley', 'Falabella', 'Paris', 'Easy', 'Corona', 'Sodimac', 'Jumbo', 'Unimarc'];
 const gateSearch = (from = 21, companies = gateCompanies) => async (input: any) => (!input.titles.length ? { results: [], costUsd: 0 }
   : { results: apolloDropEntries(companies.map((company, index) => person(from + index, company))), costUsd: 0 });
-const finderGenerate = (companies = gateCompanies) => async (options: any) => {
+const finderGenerate = (companies = gateCompanies, least = 1) => async (options: any) => {
   const prompt = JSON.parse(options.prompt);
   if (prompt.cargoBuscado) return { titles: prompt.cargos.map((entry: any) => ({ i: entry.i, match: 'exact' })) };
-  if (prompt.personas) return { people: prompt.personas.map((entry: any) => ({ i: entry.i, cargo: 10, empresa: Math.max(1, 10 - companies.indexOf(entry.empresa)) })) };
+  if (prompt.personas) return { people: prompt.personas.map((entry: any) => ({ i: entry.i, cargo: 10, empresa: Math.max(least, 10 - companies.indexOf(entry.empresa)) })) };
   return { titles: prompt.cargos.map((entry: any) => ({ i: entry.i, variants: [], keywords: [] })) };
 };
 /** The writer's model with a judge that answers by company: `pct` for those named, nothing for the rest. */
@@ -553,7 +553,7 @@ test('only who reaches the minimum is delivered: fewer contacts, or none, rather
   run = await plan();
   writerPrompts.length = 0;
   written = await writeDrop(run.client, run.drop, { generate: judging({ Ripley: 10, Falabella: 20, Paris: 30, Easy: 40, Corona: 50, Sodimac: 55 }) as any, now: TUESDAY });
-  assert.deepEqual(written, { written: 0, items: [] });
+  assert.deepEqual(written, { written: 0, items: [], left: null });
   assert.equal(writerPrompts.length, 0);
   assert.deepEqual([run.tables.lead_drops[0].status, run.tables.lead_drops[0].items, run.tables.lead_drops[0].error], ['empty', [], 'Ningún contacto alcanzó el 60 % de recomendación hoy.']);
   assert.deepEqual(run.tables.lead_drops[0].criteria.gate, { min: 60, judged: 6, replaced: 0, dropped: 2, rejected: [id(21), id(22), id(23), id(24), id(25), id(26)] });
@@ -596,6 +596,73 @@ test('only who reaches the minimum is delivered: fewer contacts, or none, rather
   }) as any });
   assert.deepEqual(written.items.map(item => [item.company, item.recommendation?.pct]), [['Ripley', 88]]);
   assert.deepEqual(run.tables.lead_drops[0].criteria.gate, { min: 60, judged: 2, replaced: 0, dropped: 1, rejected: [id(22)] });
+});
+
+test('whoever gets contacts in two workspaces is not recommended the same person in both', async () => {
+  clearTitleAiCache();
+  const elsewhere = (userId: string) => ({ id: `drop-${userId}`, organization_id: 'org-otra', user_id: userId, drop_date: '2026-10-20', status: 'pending', items: [{ leadId: id(21) }], criteria: { written: [{ leadId: id(22) }] } });
+  const offered = async (rows: any[]) => {
+    const { client, tables } = memory({ ...gateSeed(), lead_drops: rows }, unique);
+    await planOrganizationDrops(client, ORG, ['u-ana'], { now: TUESDAY, search: gateSearch() as any, budgetUsd: 3, spentUsd: 0, generate: finderGenerate() as any, plan: two });
+    return tables.lead_drops.find((row: any) => row.organization_id === ORG).items.map((item: any) => item.company);
+  };
+  assert.deepEqual(await offered([elsewhere('u-ana')]), ['Paris', 'Easy']);
+  assert.deepEqual(await offered([elsewhere('u-otra')]), ['Ripley', 'Falabella'], 'what someone else got in another company says nothing here');
+});
+
+test('a large drop is written six at a time: each round is kept, the next one goes on from there, and the person gets them all at once', async () => {
+  clearTitleAiCache();
+  const companies = Array.from({ length: 40 }, (_, index) => `Tienda ${String.fromCharCode(65 + Math.floor(index / 26))}${String.fromCharCode(65 + index % 26)}`);
+  const { client, tables } = memory(gateSeed(), unique);
+  await planOrganizationDrops(client, ORG, ['u-ana'], { now: TUESDAY, search: gateSearch(21, companies) as any, budgetUsd: 3, spentUsd: 0, generate: finderGenerate(companies, 8) as any,
+    plan: { size: 14, weekdays: [1, 2, 3, 4, 5] } });
+  const row = () => tables.lead_drops[0];
+  const names = row().items.map((item: any) => item.company) as string[];
+  assert.equal(names.length, 14);
+  // One of the first round and one of the last fall short; every reserve is good.
+  const pct = Object.fromEntries(companies.map(company => [company, 70]));
+  Object.assign(pct, { [names[0]]: 20, [names[13]]: 30, [names[12]]: 99 });
+  const run = (drop: any) => writeDrop(client, drop, { generate: judging(pct) as any, now: TUESDAY });
+
+  const first = await run(row());
+  assert.equal(first.items.length, 6);
+  assert.deepEqual([row().status, row().items.length, row().criteria.written.length, first.left?.items.length], ['pending', 8, 6, 8]);
+  const used = row().criteria.written.map((item: any) => item.leadId);
+  assert.ok(!row().criteria.spares.some((item: any) => used.includes(item.leadId)), 'a reserve that came in is not offered again');
+  assert.ok(row().criteria.written.every((item: any) => item.draft), 'what is kept is complete');
+
+  // Someone else of the team, meanwhile: none of the contacts already written of a drop still in progress.
+  await planOrganizationDrops(client, ORG, ['u-ben'], { now: TUESDAY, search: gateSearch(21, companies) as any, budgetUsd: 3, spentUsd: 0, generate: finderGenerate(companies, 8) as any, plan: two });
+  const other = tables.lead_drops.find((entry: any) => entry.user_id === 'u-ben');
+  assert.ok(!other.items.some((item: any) => used.includes(item.leadId)));
+
+  // The next run reads the row again, as the scheduler does, and the last round delivers.
+  const second = await run({ ...row() });
+  assert.equal(second.left?.items.length, 2);
+  const last = await run(second.left);
+  assert.equal(last.left, null);
+  assert.deepEqual([row().status, row().items.length, row().criteria.written, row().criteria.spares], ['ready', 14, undefined, undefined]);
+  assert.equal(new Set(row().items.map((item: any) => item.leadId)).size, 14, 'nobody twice');
+  assert.equal(row().items[0].company, names[12], 'the best of every round first');
+  assert.ok(!row().items.some((item: any) => [names[0], names[13]].includes(item.company)));
+  assert.deepEqual([row().criteria.gate.judged, row().criteria.gate.replaced, row().criteria.gate.dropped, row().criteria.gate.rejected.length], [18, 2, 0, 2]);
+});
+
+test('a large drop whose last round has nobody worth it still delivers what the others wrote; one with nobody at all is empty', async () => {
+  const items = Array.from({ length: 8 }, (_, index) => ({ leadId: id(60 + index), name: 'Ana P***z', title: 'Gerente de Personas', company: `Tienda ${'ABCDEFGH'[index]}`, research: [], fit: [], why: '', draft: null }));
+  const make = () => memory({ ...gateSeed(), lead_drops: [{ id: 'drop-1', organization_id: ORG, user_id: 'u-ana', drop_date: '2026-10-20', status: 'pending', items, criteria: { titles: ['Gerente de Personas'], industries: [], locations: [], sizes: [] } }] }, unique);
+  const all = async (client: any, drop: any, pct: Record<string, number>) => {
+    let result = await writeDrop(client, drop, { generate: judging(pct) as any, now: TUESDAY });
+    while (result.left) result = await writeDrop(client, result.left, { generate: judging(pct) as any, now: TUESDAY });
+    return result;
+  };
+  const good = Object.fromEntries(items.map((item, index) => [item.company, index < 6 ? 80 : 10]));
+  let run = make();
+  assert.equal((await all(run.client, run.tables.lead_drops[0], good)).items.length, 6);
+  assert.equal(run.tables.lead_drops[0].status, 'ready');
+  run = make();
+  await all(run.client, run.tables.lead_drops[0], Object.fromEntries(items.map(item => [item.company, 10])));
+  assert.deepEqual([run.tables.lead_drops[0].status, run.tables.lead_drops[0].criteria.gate.dropped, run.tables.lead_drops[0].criteria.written], ['empty', 8, undefined]);
 });
 
 test('a team of one contact whose first hundred are all known looks further down Apollo\'s list: the same customer first, the titles and places alone after', async () => {
