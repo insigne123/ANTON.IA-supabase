@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public, pg_catalog;
 
-select plan(44);
+select plan(49);
 
 insert into auth.users (id, email)
 values
@@ -543,6 +543,56 @@ select is(
   2::bigint,
   'the same recipient can have an independent thread in another organization'
 );
+-- The follow-ups of a bulk campaign to a contact of «Por escribir», who is not a saved lead (22 dic 2026).
+reset role;
+-- Only the thread is under test: the guard of the reviewed campaign (bulk_campaign tests) asks for a whole one.
+alter table public.outbound_dispatches disable trigger bulk_campaign_dispatch_guard;
+create temp table to_write as select jsonb_build_object('leadRef', 'b2000000-0000-4000-8000-0000000000ff', 'displayName', 'To write',
+  'email', 'to-write@example.test', 'linkedinUrl', null) as recipient;
+insert into public.messaging_drafts select (jsonb_populate_record(d, '{"id":"b3000000-0000-4000-8000-000000000011","current_version_id":null,"lifecycle":"draft"}'::jsonb)).*
+from public.messaging_drafts d where d.id = 'b3000000-0000-4000-8000-000000000001';
+insert into public.messaging_draft_versions select (jsonb_populate_record(v, jsonb_build_object('id', 'b3010000-0000-4000-8000-000000000011',
+  'draft_id', 'b3000000-0000-4000-8000-000000000011', 'recipient', t.recipient, 'payload', v.payload || jsonb_build_object('recipient', t.recipient,
+    'draftId', 'b3000000-0000-4000-8000-000000000011', 'versionId', 'b3010000-0000-4000-8000-000000000011')))).*
+from public.messaging_draft_versions v, to_write t where v.id = 'b3010000-0000-4000-8000-000000000001';
+update public.messaging_drafts set lifecycle = 'ready', current_version_id = 'b3010000-0000-4000-8000-000000000011' where id = 'b3000000-0000-4000-8000-000000000011';
+insert into public.outbound_dispatches (id, organization_id, user_id, draft_id, version_id, idempotency_key, content_hash, channel, provider, metadata, requested_at)
+select source.id, first.organization_id, first.user_id, 'b3000000-0000-4000-8000-000000000011', 'b3010000-0000-4000-8000-000000000011', source.key, first.content_hash, 'email', 'test-provider',
+  first.metadata || jsonb_build_object('idempotencyKey', source.key, 'recipient', t.recipient,
+    'draftId', 'b3000000-0000-4000-8000-000000000011', 'versionId', 'b3010000-0000-4000-8000-000000000011'), first.requested_at
+from to_write t, public.outbound_dispatches first, (values
+  ('b3020000-0000-4000-8000-000000000011'::uuid, 'bulk:campaign-a:first'),
+  ('b3020000-0000-4000-8000-000000000012'::uuid, 'bulk:campaign-a:second'),
+  ('b3020000-0000-4000-8000-000000000013'::uuid, 'bulk:campaign-b:first'),
+  ('b3020000-0000-4000-8000-000000000014'::uuid, 'manual:to-write'),
+  ('b3020000-0000-4000-8000-000000000015'::uuid, 'bulk:campaign-a:third')
+) as source(id, key)
+where first.id = 'b3020000-0000-4000-8000-000000000001';
+select set_config('request.jwt.claim.role', 'service_role', true);
+set local role service_role;
+
+select is((public.claim_outbound_dispatch_sending_v2('b3020000-0000-4000-8000-000000000011', now(), 0) ->> 'claimed')::boolean, true,
+  'the first email of a bulk campaign opens the thread');
+update public.outbound_dispatches set status = 'sent', completed_at = now(), provider_message_id = 'provider-bulk-first', updated_at = now()
+where id = 'b3020000-0000-4000-8000-000000000011';
+select is((public.claim_outbound_dispatch_sending_v2('b3020000-0000-4000-8000-000000000013', now(), 0) #>> '{dispatch,error_message}'),
+  'This recipient already has an active commercial thread.', 'another bulk campaign is still refused');
+select is((public.claim_outbound_dispatch_sending_v2('b3020000-0000-4000-8000-000000000014', now(), 0) ->> 'claimed')::boolean, false,
+  'and so is an email that is of no campaign');
+select is((public.claim_outbound_dispatch_sending_v2('b3020000-0000-4000-8000-000000000012', now(), 0) ->> 'claimed')::boolean, true,
+  'the follow-up of the same campaign goes on in its own thread');
+update public.outbound_dispatches set status = 'sent', completed_at = now(), provider_message_id = 'provider-bulk-second', updated_at = now()
+where id = 'b3020000-0000-4000-8000-000000000012';
+reset role;
+update public.organization_contact_threads set opened_by_user_id = 'b0000000-0000-4000-8000-000000000003'
+where organization_id = 'b1000000-0000-4000-8000-000000000001' and recipient_key = 'to-write@example.test';
+set local role service_role;
+select is((public.claim_outbound_dispatch_sending_v2('b3020000-0000-4000-8000-000000000015', now(), 0) #>> '{dispatch,error_message}'),
+  'This recipient already has an active thread owned by another member.', 'a thread that passed to another member stops the campaign');
+
+reset role;
+alter table public.outbound_dispatches enable trigger bulk_campaign_dispatch_guard;
+set local role service_role;
 select is(
   (public.set_organization_collaboration_v1_enabled(
     'b1000000-0000-4000-8000-000000000001', false, 'Rollback gate verification'
