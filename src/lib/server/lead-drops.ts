@@ -8,7 +8,7 @@ import { coworkWriterBlocks, runCoworkWriter, type CoworkWriteBrief } from '@/li
 import { renderPdf } from '@/lib/documents/render-pdf';
 import type { DocBlock, DocumentSpec, Run } from '@/lib/documents/spec';
 import {
-  DEFAULT_DROP_PLAN, HABITS_DAYS, NO_DROP_PLAN, FIT_LABEL, assignDrops, companyDropCriteria, companyKey, companyKeys, departmentLabel, dropCostNote, dropDay, dropHabits, dropName, dropFit, dropPlanOf, dropRecommendation, followHabits, groupDropPeople, needsLookup, nextDropDay, pairReplacements, sparesFor,
+  DEFAULT_DROP_PLAN, HABITS_DAYS, MAX_DROP_SIZE, NO_DROP_PLAN, FIT_LABEL, assignDrops, companyDropCriteria, companyKey, companyKeys, departmentLabel, dropCostNote, dropDay, dropHabits, dropName, dropFit, dropPlanOf, dropRecommendation, followHabits, groupDropPeople, needsLookup, nextDropDay, pairReplacements, sparesFor,
   personDropCriteria, personDropPlanOf, planOfPerson, pickRankedDrops, placeLabel, researchFacts, searchedFit, seniorityLabel, tidyCompany, tidyTitle, usableDrops, whyText, withoutSourceTalk, type DropCandidate, type DropCriteria,
   type DropFollowUp, type DropHabits, type DropItem, type DropPlan, type DropScore, type IcpDeclared, type KnownPeople, type RevealedContact,
 type PersonDropPlan,
@@ -92,6 +92,20 @@ export async function dropPlanFor(client: Client, organizationId: string, userId
   return planOfPerson(team, own.get(personPlanKey(organizationId, userId)), own.size > 0);
 }
 
+/**
+ * The name of the workspace a person's contacts are for, only when they have a plan of their own in more than one: their emails of
+ * the morning say which one each is of. Null otherwise, or when it cannot be read: the email goes with its usual subject.
+ */
+export async function dropTeamName(client: Client, scope: DropScope): Promise<string | null> {
+  try {
+    const plans: any = await client.from('lead_drop_person_plans').select('organization_id').eq('user_id', scope.userId).limit(50);
+    const workspaces = new Set(((plans.data || []) as any[]).map(row => String(row.organization_id)));
+    if (plans.error || workspaces.size < 2 || !workspaces.has(scope.organizationId)) return null;
+    const team: any = await client.from('organizations').select('name').eq('id', scope.organizationId).maybeSingle();
+    return text(team.data?.name, 60) || null;
+  } catch { return null; }
+}
+
 const DAY = 86_400_000;
 const text = (value: unknown, max = 300) => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '';
 /** LEAD_DROPS_MONTHLY_USD: what Apify may spend on drops in a month, across organizations (the plan is shared). */
@@ -148,6 +162,19 @@ async function allRows(build: () => any): Promise<{ data: any[]; error: unknown 
   return { data, error: null };
 }
 
+/**
+ * Who these people were recommended in their other workspaces, by id alone: whoever works the contacts of two companies (dropWorkspaces)
+ * would otherwise write to the same person from both, since two teams often look for the same roles. A failed read leaves nobody out.
+ */
+async function recommendedElsewhere(client: Client, organizationId: string, people: string[], now: Date): Promise<string[]> {
+  if (!people.length) return [];
+  const since = new Date(now.getTime() - 180 * DAY).toISOString().slice(0, 10);
+  try {
+    const rows = await allRows(() => client.from('lead_drops').select('items,criteria').in('user_id', people.slice(0, 200)).neq('organization_id', organizationId).gte('drop_date', since));
+    return rows.error ? [] : rows.data.flatMap(row => [row.items, row.criteria?.written].flatMap(list => Array.isArray(list) ? list : []).map((item: any) => String(item?.leadId || ''))).filter(Boolean);
+  } catch { return []; }
+}
+
 async function knownPeople(client: Client, organizationId: string, now: Date): Promise<KnownPeople> {
   const since = new Date(now.getTime() - 180 * DAY).toISOString().slice(0, 10);
   // Contactos too: a person a member saved there is theirs (lead-claim.ts), and «Por escribir» would refuse them.
@@ -163,16 +190,18 @@ async function knownPeople(client: Client, organizationId: string, now: Date): P
   // keeps for its own replacements (criteria.spares) are nobody else's meanwhile.
   const today = dayInZone(now);
   const todays = ((drops.data || []) as any[]).filter(row => row.drop_date === today);
+  // What a drop has: its contacts, and those already written of one that is being written in several rounds (criteria.written).
+  const itemsOf = (row: any): any[] => [...(Array.isArray(row.items) ? row.items : []), ...(Array.isArray(row.criteria?.written) ? row.criteria.written : [])];
   const reserved = todays.flatMap(row => (Array.isArray(row.criteria?.spares) ? row.criteria.spares : []).map((item: any) => String(item?.leadId || '')));
   // Whoever the judge left out of a drop (criteria.gate.rejected) is not searched for again while the drop is remembered.
   const rejected = ((drops.data || []) as any[]).flatMap(row => (Array.isArray(row.criteria?.gate?.rejected) ? row.criteria.gate.rejected : []).map((id: unknown) => String(id || '')));
   return {
-    companies: new Set(todays.flatMap(row => (Array.isArray(row.items) ? row.items : []).map((item: any) => companyKey(item?.company))).filter(Boolean)),
+    companies: new Set(todays.flatMap(row => itemsOf(row).map((item: any) => companyKey(item?.company))).filter(Boolean)),
     emails: new Set([...(enriched.data || []), ...(contacted.data || []), ...(saved.data || [])].map((row: any) => lower(row.email)).filter(Boolean)),
     linkedins: new Set([...(enriched.data || []), ...(saved.data || [])].map((row: any) => lower(row.linkedin_url).replace(/\/$/, '')).filter(Boolean)),
     leadIds: new Set([
       ...[...(enriched.data || []), ...(saved.data || [])].map((row: any) => String(row.source_provider_id || '')),
-      ...(drops.data || []).flatMap((row: any) => (Array.isArray(row.items) ? row.items : []).map((item: any) => String(item?.leadId || ''))),
+      ...(drops.data || []).flatMap((row: any) => itemsOf(row).map((item: any) => String(item?.leadId || ''))),
       ...reserved, ...rejected,
     ].filter(Boolean)),
   };
@@ -428,7 +457,7 @@ const FINDER_EXTRA = 100;
 /** What one group's search, classification and score may take at worst (ten pages twice, its companies opened, and the model's timeouts). */
 export const FINDER_GROUP_MS = 120_000;
 /** How many reserves a pending drop keeps for the judge's replacements at most (lead-drop-gate.ts). */
-const DROP_SPARES_MAX = 12;
+const DROP_SPARES_MAX = 40;
 const GROUP_MS = FINDER_GROUP_MS;
 const criteriaKey = (criteria: DropCriteria) => [criteria.titles, criteria.industries, criteria.locations, criteria.sizes].map(values => values.map(fold).sort().join(',')).join('|');
 
@@ -527,6 +556,7 @@ export async function planOrganizationDrops(client: Client, organizationId: stri
   const groups = groupDropPeople(people.filter(userId => own.get(userId)).map(userId => ({ id: userId, criteria: own.get(userId)! })), dropsMaxGroups());
 
   const known: KnownPeople = groups.length ? await knownPeople(client, organizationId, deps.now) : { emails: new Set<string>(), linkedins: new Set<string>(), leadIds: new Set<string>() };
+  if (groups.length) for (const leadId of await recommendedElsewhere(client, organizationId, people, deps.now)) known.leadIds.add(leadId);
   const lessons = finder && groups.length ? await readDropLessons(client, organizationId, deps.now) : { liked: [], disliked: [], wishesOf: () => [] as string[] };
   const preferences = (userId: string): FinderPreferences => ({ notes: ownNotes(team.byId.get(userId)) || null, teamNotes: team.company?.targetNotes || null, wishes: lessons.wishesOf(userId) });
   let spent = deps.spentUsd;
@@ -948,14 +978,22 @@ async function draftFor(item: DropItem, userContext: Record<string, unknown> | n
  * Completes a pending drop: the short research of each contact (deps.research: what the company does and what is happening there now,
  * from the web), why each contact is worth it for what the person sells (adviseOn) and a first email with three follow-ups for each,
  * written with what the research found. A research, a draft or advice that fails leaves the contact without it.
+ *
+ * A drop larger than DROP_WRITE_ROUND is written that many at a time (22 Dec 2026, drops of twenty): what is written waits in
+ * `criteria.written` and the row stays «pending» with the rest in `items`, so a run that ends halfway loses one round and the next
+ * one goes on from there. `left` is the row as the next call takes it; null when the drop is done.
  */
-export async function writeDrop(client: Client, drop: { id: string; organization_id: string; user_id: string; items: PendingItem[]; criteria?: unknown }, deps: {
+export const DROP_WRITE_ROUND = 6;
+type WritableDrop = { id: string; organization_id: string; user_id: string; items: PendingItem[]; criteria?: unknown };
+export async function writeDrop(client: Client, whole: WritableDrop, deps: {
   generate: Generate; now: Date; parallel?: number;
   /** The research of one contact (researchDropContact with the web); without it, the contacts are written as the search brought them. */
   research?: (input: DropResearchInput) => Promise<DropResearch | null>;
   /** Under this percentage a contact is replaced or left out (dropMinRecommendation when not given); 0 only shows the percentage. */
   minRecommendation?: number;
-}) {
+}): Promise<{ written: number; items: DropItem[]; left: WritableDrop | null }> {
+  const drop = { ...whole, items: whole.items.slice(0, DROP_WRITE_ROUND) };
+  const rest = whole.items.slice(DROP_WRITE_ROUND);
   const scope = { organizationId: drop.organization_id, userId: drop.user_id };
   const [userContext, about, ownSamples] = await Promise.all([
     loadCoworkUserContext(client, scope, { memories: true, mailbox: false }),
@@ -982,6 +1020,9 @@ export async function writeDrop(client: Client, drop: { id: string; organization
   // under the minimum gives their place to the next one the finder kept in reserve, researched and judged too, and only who reaches
   // it is written and delivered, the best first. Without the model nobody is judged and the drop goes on as it came.
   const min = deps.minRecommendation ?? dropMinRecommendation();
+  // What earlier rounds of this drop wrote and how their judge went.
+  const before = (Array.isArray(searched?.written) ? searched!.written : []) as DropItem[];
+  const gateBefore = searched?.gate;
   const verdicts = new Map<string, GateVerdict>();
   const judge = async (list: PendingItem[]) => {
     const answer = await judgeDropContacts({ generate: deps.generate,
@@ -997,6 +1038,7 @@ export async function writeDrop(client: Client, drop: { id: string; organization
   const pctOf = (item: PendingItem) => verdicts.get(item.leadId)?.pct;
   const isPending = (value: unknown): value is PendingItem => Boolean(value && typeof value === 'object' && typeof (value as { leadId?: unknown }).leadId === 'string');
   const spares = (Array.isArray(searched?.spares) ? searched!.spares : []).filter(isPending);
+  const asked = new Set<string>();
   let chosen: PendingItem[] = drop.items;
   let gate: DropCriteria['gate'];
   if (await judge(chosen)) {
@@ -1008,6 +1050,7 @@ export async function writeDrop(client: Client, drop: { id: string; organization
     const next = low.length && Date.now() - startedAt < GATE_REPLACE_BEFORE_MS
       ? sparesFor(low, spares, searched || { titles: [] }).slice(0, low.length * GATE_SPARES_PER_LOW) : [];
     if (next.length) {
+      for (const item of next) asked.add(item.leadId);
       await researchAll(next);
       // The model gone halfway: what was judged stands, and nobody comes in unjudged.
       if (await judge(next)) {
@@ -1026,14 +1069,27 @@ export async function writeDrop(client: Client, drop: { id: string; organization
     const rejected = min > 0 ? [...verdicts].filter(([, verdict]) => verdict.pct < min).map(([leadId]) => leadId).slice(0, GATE_REJECTED_MAX) : [];
     if (rejected.length) gate.rejected = rejected;
   }
+  // How the judge went, with the earlier rounds.
+  if (gate && gateBefore) {
+    const rejected = [...(gateBefore.rejected || []), ...(gate.rejected || [])].slice(0, GATE_REJECTED_MAX);
+    gate = { min, judged: gateBefore.judged + gate.judged, replaced: gateBefore.replaced + gate.replaced, dropped: gateBefore.dropped + gate.dropped, ...(rejected.length ? { rejected } : {}) };
+  }
   // What the drop keeps of its search once written: without the reserves, with how the judge went.
-  const { spares: _spares, ...keptCriteria } = (searched || {}) as DropCriteria;
+  const { spares: _spares, written: _written, ...keptCriteria } = (searched || {}) as DropCriteria;
   const criteriaNow = searched ? { ...keptCriteria, ...(gate ? { gate } : {}) } : null;
-  if (!chosen.length) {
+  /** Keeps this round and leaves the row for the next one, with the reserves nobody asked for yet. */
+  const goOn = async (items: DropItem[]) => {
+    const criteria = { ...keptCriteria, ...(gate ? { gate } : {}), spares: spares.filter(item => !asked.has(item.leadId)), written: [...before, ...items] };
+    const kept = await client.from('lead_drops').update({ items: rest, criteria, updated_at: new Date().toISOString() }).eq('id', drop.id).eq('status', 'pending');
+    if (kept.error) throw new LeadDropsError('No pudimos guardar tu contacto del día.', 503);
+    return { written: items.filter(item => item.draft).length, items, left: { ...whole, items: rest, criteria } };
+  };
+  if (!chosen.length && rest.length) return goOn([]);
+  if (!chosen.length && !before.length) {
     const none = await client.from('lead_drops').update({ status: 'empty', items: [], error: `Ningún contacto alcanzó el ${min} % de recomendación hoy.`,
       ...(criteriaNow ? { criteria: criteriaNow } : {}), updated_at: new Date().toISOString() }).eq('id', drop.id).eq('status', 'pending');
     if (none.error) throw new LeadDropsError('No pudimos guardar tu contacto del día.', 503);
-    return { written: 0, items: [] as DropItem[] };
+    return { written: 0, items: [] as DropItem[], left: null };
   }
   // The companies the research found, kept for the next search by company (learnResearchedAccounts): Apollo's search brings none
   // to keep them by. Not awaited before the emails: it is one small call, and nothing of this drop depends on it.
@@ -1071,7 +1127,7 @@ export async function writeDrop(client: Client, drop: { id: string; organization
     for (let start = 0; start < items.length; start += parallel) {
       await Promise.all(items.slice(start, start + parallel).map(async item => {
         const written = await draftFor(item, userContext as Record<string, unknown> | null, deps.generate, deps.now, ownSamples,
-          { seller, variant: items.indexOf(item) }).catch(() => null);
+          { seller, variant: before.length + items.indexOf(item) }).catch(() => null);
         item.draft = written?.draft ?? null;
         if (written?.followUps.length) item.followUps = written.followUps;
       }));
@@ -1082,9 +1138,13 @@ export async function writeDrop(client: Client, drop: { id: string; organization
     if (found) Object.assign(item, found);
   }
   await learning;
-  const saved = await client.from('lead_drops').update({ status: 'ready', items, ...(criteriaNow ? { criteria: criteriaNow } : {}), updated_at: new Date().toISOString() }).eq('id', drop.id).eq('status', 'pending');
+  if (rest.length) return goOn(items);
+  // Several rounds: the best of all of them first, as within one.
+  const all = before.length ? [...before, ...items].map((item, index) => ({ item, index }))
+    .sort((a, b) => (b.item.recommendation?.pct ?? -1) - (a.item.recommendation?.pct ?? -1) || a.index - b.index).map(entry => entry.item) : items;
+  const saved = await client.from('lead_drops').update({ status: 'ready', items: all, ...(criteriaNow ? { criteria: criteriaNow } : {}), updated_at: new Date().toISOString() }).eq('id', drop.id).eq('status', 'pending');
   if (saved.error) throw new LeadDropsError('No pudimos guardar tu contacto del día.', 503);
-  return { written: items.filter(item => item.draft).length, items };
+  return { written: all.filter(item => item.draft).length, items: all, left: null };
 }
 
 // ─── Reading, saving and the PDF ───────────────────────────────────────────────────────────────────────────────────
@@ -1201,7 +1261,7 @@ export async function homeDrop(client: Client, scope: DropScope, now: Date): Pro
   if (!pull) return { drop: null, pull };
   // A team (or a person) with a plan of its own is offered what it gets: how many contacts, and on how many days of the week.
   const plan = await dropPlanFor(client, scope.organizationId, scope.userId);
-  return { drop: null, pull, ...(plan.size > 1 ? { plan: { size: plan.size, days: plan.weekdays.length } } : {}) };
+  return { drop: null, pull, ...(plan.size > 1 ? { plan: { size: Math.min(plan.size, MAX_DROP_SIZE), days: plan.weekdays.length } } : {}) };
 }
 
 /** Why a drop came empty, said to the person, and the button to «Perfil» when completing the customer helps. */
@@ -1225,7 +1285,9 @@ const STALLED_MS = 4 * 60_000;
 export async function pullDrop(client: Client, scope: DropScope, deps: { now: Date; generate: Generate; search?: Search;
   research?: (input: DropResearchInput) => Promise<DropResearch | null> }) {
   const today = dayInZone(deps.now);
-  const teamPlan = await dropPlanFor(client, scope.organizationId, scope.userId);
+  const own = await dropPlanFor(client, scope.organizationId, scope.userId);
+  // Someone waits on screen: at most what a team's plan may ask for, however many the mornings bring them (writing twenty takes minutes).
+  const teamPlan = own.size > MAX_DROP_SIZE ? { ...own, size: MAX_DROP_SIZE } : own;
   const read = async () => {
     const result: any = await client.from('lead_drops').select('id,organization_id,user_id,status,criteria,items,error,created_at,updated_at')
       .eq('organization_id', scope.organizationId).eq('user_id', scope.userId).eq('drop_date', today).maybeSingle();
@@ -1276,7 +1338,10 @@ export async function pullDrop(client: Client, scope: DropScope, deps: { now: Da
     planned = true;
   }
   if (drop.status === 'pending' && drop.items.length && (planned || stalled(drop))) {
-    await writeDrop(client, drop, { generate: deps.generate, now: deps.now, research: deps.research, parallel: Math.max(3, Math.min(6, drop.items.length)) });
+    // A large one takes two rounds; one the morning left halfway may have more, which the next request goes on with once stalled.
+    for (let left: WritableDrop | null = drop, round = 0; left && round < 2; round++) {
+      ({ left } = await writeDrop(client, left, { generate: deps.generate, now: deps.now, research: deps.research, parallel: Math.max(3, Math.min(6, left.items.length)) }));
+    }
     drop = (await read()) || drop;
   }
   return { id: drop.id, status: drop.status, reason: drop.status === 'empty' ? emptyReason(drop.error, deps.now, teamPlan) : null };

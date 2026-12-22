@@ -1,5 +1,6 @@
 import { after, NextResponse } from 'next/server';
 import { z } from 'zod';
+import { MAX_PERSON_DROP_SIZE } from '@/lib/lead-drops';
 import { AuthError, handleAuthError } from '@/lib/server/auth-utils';
 import { requireHomeAuth } from '@/lib/server/home-auth';
 import { LeadDropsError, dropOwner, keepDropLead, linkDropLead, readDrop, saveDropLeads } from '@/lib/server/lead-drops';
@@ -46,7 +47,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
 
 const LeadId = z.string().regex(/^(?:lf_)?[0-9a-f]{24}$/i);
 const BodySchema = z.discriminatedUnion('action', [
-  z.object({ action: z.literal('save'), leadIds: z.array(LeadId).max(10).optional() }).strict(),
+  z.object({ action: z.literal('save'), leadIds: z.array(LeadId).max(MAX_PERSON_DROP_SIZE).optional() }).strict(),
   // «Enriquecer y guardar» of an Apollo contact: kept as a saved contact, its email looked up from the browser, then linked.
   z.object({ action: z.literal('keep'), leadId: LeadId }).strict(),
   z.object({ action: z.literal('link'), leadId: LeadId }).strict(),

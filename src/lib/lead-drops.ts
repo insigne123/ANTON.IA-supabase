@@ -28,6 +28,8 @@ export const DROP_WEEKDAYS = [2, 3, 5];
 export type DropPlan = { size: number; weekdays: number[] };
 export const DEFAULT_DROP_PLAN: DropPlan = { size: DROP_SIZE, weekdays: DROP_WEEKDAYS };
 export const MAX_DROP_SIZE = 10;
+/** What one person's own plan may ask for (22 Dec 2026): someone whose whole job is to work the contacts gets twenty a day. */
+export const MAX_PERSON_DROP_SIZE = 20;
 /** A team's plan as its row says it; anything out of range falls back to the default, so a bad value never stops the drops. */
 export function dropPlanOf(row: { lead_drop_size?: unknown; lead_drop_weekdays?: unknown } | null | undefined): DropPlan {
   const size = Number(row?.lead_drop_size);
@@ -45,11 +47,43 @@ export function dropPlanOf(row: { lead_drop_size?: unknown; lead_drop_weekdays?:
 export type PersonDropPlan = { size: number; weekdays: number[] | null; startsOn: string | null };
 export function personDropPlanOf(row: { lead_drop_size?: unknown; lead_drop_weekdays?: unknown; starts_on?: unknown } | null | undefined): PersonDropPlan | null {
   const size = Number(row?.lead_drop_size);
-  if (!Number.isInteger(size) || size < 1 || size > MAX_DROP_SIZE) return null;
+  if (!Number.isInteger(size) || size < 1 || size > MAX_PERSON_DROP_SIZE) return null;
   const weekdays = Array.isArray(row?.lead_drop_weekdays)
     ? [...new Set(row!.lead_drop_weekdays.map(Number).filter(day => Number.isInteger(day) && day >= 1 && day <= 5))].sort((a, b) => a - b) : [];
   const startsOn = /^\d{4}-\d{2}-\d{2}/.test(String(row?.starts_on || '')) ? String(row!.starts_on).slice(0, 10) : null;
   return { size, weekdays: weekdays.length ? weekdays : null, startsOn };
+}
+/**
+ * The workspaces where each person gets contacts today. One, as always: of those with contacts for them, the one with most people,
+ * or the first they joined; and none when they already have a drop today in any. Whoever has a plan of their own in two or more
+ * gets a drop in each (22 Dec 2026, a customer whose one person works the contacts of two of their companies): there the plan was
+ * given to that person on purpose, in that workspace, so one does not stand for the other.
+ */
+export function dropWorkspaces(members: Array<{ organizationId: string; userId: string }>, deps: {
+  /** Whether that person gets contacts in that workspace today. */
+  due: (organizationId: string, userId: string) => boolean;
+  /** Whether the plan they get there is their own (lead_drop_person_plans). */
+  owned: (organizationId: string, userId: string) => boolean;
+  /** Today's drops, by person: the workspaces that have one already. */
+  done: Map<string, Set<string>>;
+}): Map<string, string[]> {
+  const size = new Map<string, number>(), joined = new Map<string, string[]>();
+  for (const { organizationId, userId } of members) {
+    size.set(organizationId, (size.get(organizationId) || 0) + 1);
+    if (deps.due(organizationId, userId)) joined.set(userId, [...(joined.get(userId) || []), organizationId]);
+  }
+  const out = new Map<string, string[]>();
+  for (const [userId, workspaces] of joined) {
+    const made = deps.done.get(userId) || new Set<string>();
+    const own = workspaces.filter(organizationId => deps.owned(organizationId, userId));
+    if (own.length > 1) {
+      const left = own.filter(organizationId => !made.has(organizationId));
+      if (left.length) out.set(userId, left);
+    } else if (!made.size) {
+      out.set(userId, [workspaces.reduce((best, next) => (size.get(next) || 0) > (size.get(best) || 0) ? next : best)]);
+    }
+  }
+  return out;
 }
 /** Nothing: no contacts on any day. */
 export const NO_DROP_PLAN: DropPlan = { size: 0, weekdays: [] };
@@ -103,6 +137,11 @@ export type DropCriteria = { titles: string[]; industries: string[]; locations: 
    * (lead-drop-gate.ts) finds under the minimum is replaced with them. Removed when the drop is written.
    */
   spares?: unknown[];
+  /**
+   * The contacts already written of a drop too large for one round (writeDrop), kept while the rest waits in `items`. Removed when
+   * the drop is written, which puts them all in `items`.
+   */
+  written?: unknown[];
   /**
    * How the judge of the drop went: the minimum asked, how many it judged, how many reserves came in, how many were left out, and
    * who fell short (their ids, so the team's next searches do not bring them back).
@@ -1208,8 +1247,10 @@ export function withoutSourceTalk(line: string | null | undefined): string | nul
 }
 
 /** «Tu contacto de hoy: Gerente de Personas en Ripley»; with more than one, how many. */
-export function dropSubject(items: Array<Pick<DropItem, 'title' | 'company'> & { draft?: unknown }>, options: { /** For someone who has not opened the app in a while (AWAY_DAYS). */ away?: boolean } = {}) {
+export function dropSubject(items: Array<Pick<DropItem, 'title' | 'company'> & { draft?: unknown }>, options: { /** For someone who has not opened the app in a while (AWAY_DAYS). */ away?: boolean;
+  /** The workspace they are for, said to whoever gets contacts in more than one: two emails a morning that read alike. */ team?: string | null } = {}) {
   if (items.length !== 1) {
+    if (options.team) return `${items.length} contactos nuevos de ${options.team} para ti`;
     if (!options.away) return `${items.length} contactos nuevos para ti`;
     // Who has not come in for a while reads what is waiting, by the first of them, and that the work is done (18 Nov 2026).
     const who = [items[0]?.title, items[0]?.company].filter(Boolean).join(' en ');

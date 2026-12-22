@@ -7,7 +7,7 @@ import { dropThread } from '@/lib/lead-drop-thread';
 import { dropLinkBase, dropLinkUrl } from '@/lib/server/lead-drop-link';
 import { preferredFullName } from '@/lib/lead-name';
 import { reportWeek } from '@/lib/weekly-report';
-import { dropPdf, dropPlanFor } from '@/lib/server/lead-drops';
+import { dropPdf, dropPlanFor, dropTeamName } from '@/lib/server/lead-drops';
 import { readWaitingOnAdmins } from '@/lib/server/commercial-opportunities/workspace-waiting';
 import { groupCoworkThreads } from '@/lib/cowork/presentation';
 import { readSearchHealth } from '@/lib/server/commercial-opportunities/workspace-source-health';
@@ -362,13 +362,15 @@ export async function deliverDailyAlert(client: Client, scope: AlertScope, deps:
   // Whoever has not opened the app in a while gets that email written to bring them back, with a subject of its own: the drop keeps
   // it, so what answers in that conversation carries the same (dropThreadSubject).
   const away = own ? await readAway(client, scope.userId, now) : false;
-  const ownEmail = own && mailed ? dropAlertEmail(facts.name, open ? dropLinkBase(deps.appUrl) : deps.appUrl, mailed, { away }) : null;
+  // Contacts in more than one workspace come in one email each, the same morning: the subject says which one.
+  const team = own ? await dropTeamName(client, scope) : null;
+  const ownEmail = own && mailed ? dropAlertEmail(facts.name, open ? dropLinkBase(deps.appUrl) : deps.appUrl, mailed, { away, team }) : null;
   const sent = await deps.send({ userId: scope.userId, to, ...(ownEmail && drop ? { ...ownEmail, headers: dropThread({ dropId: drop.id, date: today, subject: ownEmail.subject }).headers } : alertEmail(alert, facts.name, deps.appUrl, mailed)),
     ...(attachments ? { attachments } : {}) });
   const other = sent.ok && rest ? await deps.send({ userId: scope.userId, to, ...alertEmail(rest, facts.name, deps.appUrl) }) : null;
   const failure = !sent.ok ? sent : other && !other.ok ? other : null;
   const at = new Date().toISOString();
   await client.from('daily_alerts').update(failure ? { status: 'failed', email_error: failure.error.slice(0, 300) } : { status: 'sent', emailed_at: at, email_error: null }).eq('id', stored.data.id);
-  if (sent.ok && drop) await client.from('lead_drops').update({ status: 'sent', emailed_at: at, updated_at: at, ...(away && ownEmail ? { criteria: { ...drop.criteria, subject: ownEmail.subject } } : {}) }).eq('id', drop.id).eq('status', 'ready');
+  if (sent.ok && drop) await client.from('lead_drops').update({ status: 'sent', emailed_at: at, updated_at: at, ...((away || team) && ownEmail ? { criteria: { ...drop.criteria, subject: ownEmail.subject } } : {}) }).eq('id', drop.id).eq('status', 'ready');
   return { status: failure ? 'failed' as const : 'sent' as const };
 }
