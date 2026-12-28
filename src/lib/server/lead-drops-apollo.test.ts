@@ -3,7 +3,7 @@ import test from 'node:test';
 
 import { dropEmailSection } from '@/lib/lead-drops';
 import { memory } from './goals-alerts-test-fixtures';
-import { apolloDropEntries, dropDocument, keepDropLead, latestDrop, linkDropLead, planOrganizationDrops, pullStatus, saveDropLeads, writeDrop } from './lead-drops';
+import { apolloDropEntries, dropDocument, keepDropLead, latestDrop, linkDropLead, planOrganizationDrops, pullStatus, saveDropLeads, widerSizes, writeDrop } from './lead-drops';
 import { clearTitleAiCache } from './search/title-ai';
 
 // «Contacto del día» with Apollo's free search (3 Nov 2026): the default provider.
@@ -242,6 +242,9 @@ test('a team with six contacts a day: the customer asked three ways, every candi
     ['personas|rrhh', 100, false, true],
     ['', 300, false, true],
     ['Gerente de Personas', 400, true, false],
+    // Few companies for a day of six (28 Dec 2026): the sizes next to theirs, within their industries, and then any industry.
+    ['Gerente de Personas', 800, true, true],
+    ['Gerente de Personas', 800, true, false],
   ], 'the customer\'s roles (a hundred further down Apollo\'s list than the base, for the few people the team has), the ways people write them, the words of their area, the heads of its companies and, with few new people, the titles and places only');
   const drop = tables.lead_drops.find((row: any) => row.drop_date === '2026-10-20');
   assert.deepEqual(drop.items.map((item: any) => [item.company, item.title, item.track ?? 'core']), [
@@ -402,6 +405,61 @@ test('when the customer\'s industries run out: the industries next to them, only
   assert.deepEqual(tables.lead_drop_accounts.map((row: any) => [row.domain, row.origin, row.segment]).sort(), [
     ['delsur.example', 'expansion', 'Supermercados'], ['mayorista.example', 'expansion', 'Supermercados'], ['ripley.example', 'customer', null],
   ]);
+});
+
+test('sizes next to the customer\'s: from half the smallest to ten times the largest', () => {
+  assert.deepEqual(widerSizes(['201,500']), ['101,5000']);
+  assert.deepEqual(widerSizes(['1,10']), ['1,100']);
+  assert.deepEqual(widerSizes(['51,200', '201,500']), ['26,5000']);
+  assert.deepEqual(widerSizes([]), []);
+  assert.deepEqual(widerSizes(['sin dato']), []);
+});
+
+test('when a customer has people left but not enough companies, the sizes open first and then the industries, and only as far as it takes', async () => {
+  const run = async (around: number, further: number) => {
+    clearTitleAiCache();
+    const searches: any[] = [];
+    const firms = (prefix: string, from: number, count: number) => apolloDropEntries(Array.from({ length: count }, (_, index) => {
+      const name = `${prefix} ${String.fromCharCode(65 + Math.floor(index / 26))}${String.fromCharCode(65 + index % 26)}`;
+      return person(from + index, name, { title: 'Gerente de Personas', organization: { name, primary_domain: `${name.toLowerCase().replace(/ /g, '-')}.example` } });
+    }));
+    const search = async (input: any) => {
+      searches.push(input);
+      if (input.organizationDomains.length || input.companyKeywords.length || !input.titles.length) return { results: [], costUsd: 0 };
+      const [own, wide] = [input.employeeRanges.join() === '51,200', input.employeeRanges.join() === '26,2000'];
+      if (own) return { results: firms('Propia', 10, 8), costUsd: 0 };
+      if (wide) return { results: input.industryKeywords.length ? firms('Vecina', 20, around) : firms('Ajena', 60, further), costUsd: 0 };
+      return { results: [], costUsd: 0 };
+    };
+    const generate = async (options: any) => {
+      const prompt = JSON.parse(options.prompt);
+      if (prompt.cargoBuscado) return { titles: prompt.cargos.map((entry: any) => ({ i: entry.i, match: 'exact' })) };
+      if (prompt.empresas) return { companies: prompt.empresas.map((entry: any) => ({ i: entry.i, nota: 5, razon: 'x' })) };
+      if (prompt.personas) return { people: prompt.personas.map((entry: any) => ({ i: entry.i, cargo: 9, empresa: entry.empresa.startsWith('Propia') ? 9 : entry.empresa.startsWith('Vecina') ? 7 : 6 })) };
+      if (prompt.cargos) return { titles: prompt.cargos.map((entry: any) => ({ i: entry.i, variants: [], keywords: [] })) };
+      return { rubros: [] };
+    };
+    const base = gateSeed();
+    const { client, tables } = memory(base, unique);
+    await planOrganizationDrops(client, ORG, ['u-ana'], { now: TUESDAY, search: search as any, budgetUsd: 3, spentUsd: 0, generate: generate as any, plan: { size: 10, weekdays: [1, 2, 3, 4, 5] } });
+    const drop = tables.lead_drops[0];
+    const kinds = (items: any[]) => items.map((item: any) => item.company.split(' ')[0]);
+    return { drop, items: kinds(drop.items), spares: kinds(drop.criteria.spares || []), trace: drop.criteria.trace, wide: searches.filter(call => call.employeeRanges.join() === '26,2000') };
+  };
+  // Eight of theirs for a day of ten: the sizes around bring what was missing, and the industries stay as they are.
+  let result = await run(40, 40);
+  assert.equal(result.items.length, 10);
+  assert.equal(result.items.filter(kind => kind === 'Propia').length, 8, 'theirs first');
+  assert.ok(result.items.every(kind => kind !== 'Ajena') && result.spares.every((kind: string) => kind === 'Vecina'));
+  assert.ok(result.wide.length > 0 && result.wide.every(call => call.industryKeywords.length > 0 && call.personLocations.join() === 'Chile'));
+  assert.equal(result.trace.opened_wider, 1);
+  assert.ok(result.trace.firms >= 30, JSON.stringify(result.trace));
+  // Few around: any industry too, after them.
+  result = await run(4, 40);
+  assert.equal(result.trace.opened_wider, 2);
+  assert.deepEqual([result.items.length, result.items.filter(kind => kind === 'Propia').length], [10, 8]);
+  assert.ok(result.wide.some(call => call.industryKeywords.length === 0));
+  assert.ok(result.spares.includes('Ajena'));
 });
 
 test('six a day with the model down: the customer\'s roles by their words, as a team of one contact gets them', async () => {
