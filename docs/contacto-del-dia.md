@@ -77,6 +77,12 @@ Pedido del dueño: dar 6 contactos a algunas personas de un equipo (las que entr
   - Un envío de más de 6 se escribe por tandas de 6 (`DROP_WRITE_ROUND`): lo escrito espera en `criteria.written` y la fila sigue `pending` hasta la última. Uno que no termina antes de las 08:00 no sale ese día.
   - Preparado desde «Hoy», con la persona esperando, sigue trayendo 10 como máximo.
   - Los cupos diarios no cambian: 50 créditos y 50 correos por persona, seguimientos incluidos.
+- **Cuando un cliente ideal se agota, la búsqueda se abre sola** (28 dic 2026, `openWider`):
+  - Un cliente ideal angosto se acaba rápido para quien recibe 20 al día: con un solo tamaño (201 a 500) y cinco rubros, Apollo tiene 209 personas en Chile. Los envíos bajaron de 20 a 6 en una semana, sin que nada se abriera: quedaban personas, pero ninguna que valiera la pena.
+  - Se mide en empresas y no en personas, porque cada contacto es de una distinta: con menos de tres empresas por contacto se abre un filtro a la vez y se vuelve a puntuar todo junto.
+  - Primero los tamaños cercanos, dentro de sus rubros (`widerSizes`: de la mitad del menor a diez veces el mayor). Después cualquier rubro, con esos tamaños. Los rubros vecinos (`expansionIndustries`) siguen al final.
+  - Los del cliente ideal van primero, porque el puntaje no cambia. Cada paso baja hasta 2.000 personas y es gratis.
+  - No corre desde «Hoy» ni con más de un minuto de la búsqueda gastado. `criteria.trace` dice cuántos pasos se abrieron (`opened_wider`) y cuántas empresas quedaron (`firms`).
 - **Nadie recibe a una persona que el equipo ya tiene.** La exclusión es de todo el equipo, no de cada persona: leads guardados, enriquecidos, contactados y todo lo recomendado a cualquier compañero en los últimos 180 días.
   - Esa lista se lee completa, de a mil filas: la API responde como máximo 1.000 por consulta, y antes un equipo con más de mil leads habría quedado con la lista cortada sin aviso.
 - **Búsqueda más profunda** (`apolloDropDepth`): Apollo responde cada búsqueda en el mismo orden, así que un equipo que ya tenía a los primeros se quedaba sin gente nueva aunque hubiera miles más abajo. Ahora la primera búsqueda del buscador pide 300 personas más tantas como el equipo ya tiene, de a cien, hasta 1.000 (diez páginas, sin costo).

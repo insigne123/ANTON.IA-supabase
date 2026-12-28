@@ -282,9 +282,11 @@ const APOLLO_DROP_SEARCH_MAX = 1000;
  * already has (saved, contacted or recommended in six months), by hundreds, up to APOLLO_DROP_SEARCH_MAX.
  */
 export const apolloDropDepth = (base: number, known: number) => Math.min(APOLLO_DROP_SEARCH_MAX, base + Math.ceil(Math.max(0, known) / 100) * 100);
+/** How far a search opened wider goes (openWider): the list is longer once a filter is lifted, and what the team has is spread along it. */
+const APOLLO_WIDER_MAX = 2000;
 /** Apollo's free people search, for a drop: a page of up to 100 people, or the next ones too when more are asked, at no cost. */
 export const searchApolloDrops: Search = async input => {
-  const found: any = await executeProviderLeadSearch({ ...input, provider: 'apollo' as LeadSearchInput['provider'], maxResults: Math.min(APOLLO_DROP_SEARCH_MAX, input.maxResults) }, getGatewayConfig());
+  const found: any = await executeProviderLeadSearch({ ...input, provider: 'apollo' as LeadSearchInput['provider'], maxResults: Math.min(APOLLO_WIDER_MAX, input.maxResults) }, getGatewayConfig());
   return { results: apolloDropEntries(Array.isArray(found?.leads) ? found.leads : []), costUsd: 0 };
 };
 
@@ -309,6 +311,16 @@ export function industrySets(criteria: DropCriteria): string[][] {
   const tagged = named.filter(name => resolveApolloIndustryFilters([name]).tagIds.length > 0);
   const worded = named.filter(name => !tagged.includes(name));
   return [tagged, worded].filter(set => set.length > 0);
+}
+/**
+ * The sizes next to the customer's, when theirs ran out: from half the smallest to ten times the largest. Someone who said «201 a
+ * 500» gets from 101 to 5 000 people, never a firm of ten; and who said nothing keeps nothing. In one range, as Apollo takes it.
+ */
+export function widerSizes(sizes: string[]): string[] {
+  const ranges = sizes.map(range => range.split(',').map(Number)).filter(range => range.length === 2 && range.every(value => Number.isFinite(value) && value > 0));
+  if (!ranges.length) return [];
+  const low = Math.min(...ranges.map(([min]) => min)), high = Math.max(...ranges.map(([, max]) => max));
+  return [`${Math.max(1, Math.floor(low / 2) + (low > 1 ? 1 : 0))},${high * 10}`];
 }
 /** The heads of a company (one or two a company): a search by them lists the companies of an industry, not the staff of the largest. */
 const COMPANY_HEADS = ['owner', 'founder', 'c_suite'];
@@ -459,6 +471,8 @@ export const FINDER_GROUP_MS = 120_000;
 /** How many reserves a pending drop keeps for the judge's replacements at most (lead-drop-gate.ts). */
 const DROP_SPARES_MAX = 40;
 const GROUP_MS = FINDER_GROUP_MS;
+/** A step wider (openWider) is a search and another scoring, some twenty seconds: only started in the first minute of a group. */
+const WIDEN_BEFORE_MS = 60_000;
 const criteriaKey = (criteria: DropCriteria) => [criteria.titles, criteria.industries, criteria.locations, criteria.sizes].map(values => values.map(fold).sort().join(',')).join('|');
 
 /** What the team did with the contacts of its drops of the last six months (dropLessons); nothing when it cannot be read. */
@@ -697,6 +711,30 @@ export async function planOrganizationDrops(client: Client, organizationId: stri
         own: userId => own.get(userId)!, lessons, preferences, generate: deps.generate, seller, accountOf });
       let chosen = await choose();
       const worth = () => usableDrops([...entries.values()].map(candidateOf), known).filter(item => members.some(userId => chosen.scoreOf(userId, item.leadId)));
+      // Enough people is not enough companies: each contact is of a different one, and the judge asks for two reserves for each that
+      // falls short. With fewer than three companies a contact, the filters open one at a time, and what comes is scored with the rest
+      // (28 Dec 2026: a customer of one size and five industries is 209 people in Chile. Someone who gets twenty a day had seen them
+      // in a week, went from 20 to 6, and nothing opened: there were people left, but none worth offering). First the sizes next to
+      // theirs, within their industries; then any industry, which the score and the judge weigh. The industries next to theirs, below, come last.
+      const firms = () => new Set(worth().filter(item => !companyKeys(item).some(key => known.companies?.has(key))).map(item => companyKeys(item)[0] ?? item.leadId)).size;
+      const enough = members.length * plan.size * 3;
+      const openWider = async () => {
+        const sizes = widerSizes(criteria.sizes), depth = Math.min(APOLLO_WIDER_MAX, count * 2);
+        const steps: LeadSearchInput[][] = [
+          ...(sizes.length ? [perSet({ ...searchInput(criteria, depth), employeeRanges: sizes })] : []),
+          ...(sets.length ? [[{ ...searchInput(criteria, depth, true), employeeRanges: sizes }]] : []),
+        ];
+        let opened = 0;
+        for (const inputs of steps) {
+          if (firms() >= enough || Date.now() - groupStarted > WIDEN_BEFORE_MS || (deps.timeLeft && deps.timeLeft() < WIDEN_BEFORE_MS)) break;
+          const before = entries.size;
+          for (const entry of await quiet(inputs, depth) || []) if (!entries.has(entry.lead.id)) entries.set(entry.lead.id, entry);
+          opened++;
+          if (entries.size > before) chosen = await choose();
+        }
+        trace.opened_wider = opened; trace.firms = firms();
+      };
+      if (!deps.quick) await openWider();
       // The customer's own industries have less than two days of people worth offering: the industries next to them (expansionIndustries),
       // and of those only the people of the companies that fit. Said in the drop, so nobody takes them for a mistake.
       if (!deps.quick && worth().length < members.length * plan.size * 2 && (!deps.timeLeft || deps.timeLeft() > GROUP_MS)) {
