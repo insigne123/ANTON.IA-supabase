@@ -57,4 +57,7 @@ El interruptor «Medir aperturas de los correos» (Administración › Empresa) 
 - Agrega solo la imagen invisible (`campaignOpenTracking`, `src/lib/server/open-tracking.ts`). No reescribe enlaces.
 - Un seguimiento que va como respuesta dentro de la conversación no se mide.
 - Se guarda la primera apertura de cada correo en `contacted_leads.opened_at` y en `email_events`. Se ve en Contactados, en «Actividad del correo».
-- Es una señal aproximada: Outlook suele bloquear imágenes, algunos filtros las cargan solos, y quien envió también la carga si abre su copia en «Enviados».
+- La copia en «Enviados» lleva la misma imagen. El primer día, 10 de 14 aperturas eran de quien envió recorriendo esa carpeta. Por eso no cuentan (`src/lib/server/email-tracking-events.ts`):
+  - lo que carga antes de un minuto desde el envío: es un filtro;
+  - los correos de un mismo remitente a empresas distintas que cargan con menos de 20 segundos entre sí: es quien envió. Quedan como `sender_opened` y la apertura real posterior sí se registra.
+- Sigue siendo una señal aproximada: Outlook suele bloquear imágenes, y si quien envió abre un solo correo suyo, cuenta como apertura.
