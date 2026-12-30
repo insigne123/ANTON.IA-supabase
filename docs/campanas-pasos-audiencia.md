@@ -38,3 +38,12 @@ Punto 28: la campaña manual necesitaba una revisión completa y una pantalla m�
   - foco con teclado.
 
   Ahora verifica también la tabla, el paso hecho que se puede reabrir y la caja «Qué pasa al aprobar». Con `PLAYWRIGHT_MODULE` y `PLAYWRIGHT_EXECUTABLE` corre fuera del equipo del mantenedor; con `CAMPAIGN_SCREENSHOT_DIR` deja capturas de la audiencia, los correos y la revisión.
+
+## Cuándo sale lo automático (30 de diciembre de 2026)
+
+En diciembre salieron seguimientos automáticos en sábado, domingo, feriado y de noche. Ahora lo que sale solo, primeros correos incluidos, sale **en días hábiles de Chile, de 8:00 a 20:00** (`src/lib/send-calendar.ts`).
+
+- Lo que toca fuera de ese horario espera al siguiente día hábil. No se marca como error ni se salta.
+- La pantalla de la campaña dice «Programado» con la fecha en que saldrá, y al aprobar dice cuándo sale el primero.
+- Los feriados se calculan por regla, con Viernes Santo y los que se corren al lunes. Un feriado que se decrete después hay que agregarlo en `chileHolidays`.
+- «Enviar correos disponibles» no espera: la persona eligió ese momento.

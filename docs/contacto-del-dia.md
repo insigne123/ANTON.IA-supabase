@@ -197,7 +197,7 @@ Pedido del dueño: «que le entreguemos toda la campaña lista para aprobar», q
 
 - **Desde qué correo:** el que la persona eligió en «Conexiones», o el único conectado. Funciona igual con Gmail y con Outlook. Sin ninguno conectado, lo dice y no crea nada.
 - **Cuándo sale cada correo:** el primero con la siguiente pasada de envíos (cada 5 minutos); cada seguimiento, tantos días después del anterior como dijo la Redactora (días 1, 3, 7 y 11 → esperas de 2, 4 y 4 días).
-  - **Ningún seguimiento cae en fin de semana:** el que tocaría un sábado o un domingo pasa al lunes, y el siguiente mantiene su distancia desde ahí (`dropCampaignMessages` con la fecha de inicio). Aprobada un viernes 13, los seguimientos salen el lunes 16, el viernes 20 y el martes 24.
+  - **Ningún seguimiento cae en fin de semana ni en feriado** (feriados desde el 30 de diciembre, `src/lib/send-calendar.ts`)**:** el que tocaría un sábado o un domingo pasa al lunes, y el siguiente mantiene su distancia desde ahí (`dropCampaignMessages` con la fecha de inicio). Aprobada un viernes 13, los seguimientos salen el lunes 16, el viernes 20 y el martes 24.
   - Las fechas que muestran el correo de la mañana, la tarjeta y el correo «Campaña lista» se calculan igual, contando desde el día en que se miran; las definitivas son las del día en que se aprueba.
 - **Se detiene** ante respuesta, baja o rebote, como toda campaña. Desde «Campañas» se pausa o se cambia.
 - **`{{nombre}}`, `{{empresa}}` y `{{cargo}}`** se reemplazan por los datos del contacto ya enriquecido.
@@ -744,7 +744,7 @@ contactos, su cliente ideal se mueve así:
 | --- | --- |
 | Lugar | Los países donde está al menos un quinto de lo que revela reemplazan a los del «Perfil». Si el «Perfil» nombra una ciudad o región, se respeta. |
 | Cargos | Un cargo declarado se mantiene si al menos 1 de cada 10 contactos revelados (2 como mínimo) son de esa área, y siempre con menos de 20 revelados (desde el 3 de diciembre). Se agregan los hasta 3 cargos que más revela. |
-| Rubros | Se suman a los declarados los hasta 4 rubros que más revela (3 contactos y un 5 % como mínimo). |
+| Rubros | Los hasta 4 rubros que más revela (3 contactos y un 5 % como mínimo) van primero. Desde el 30 de diciembre, uno declarado se mantiene solo si al menos 1 de cada 20 empresas reveladas (2 como mínimo) son de ese rubro o de su familia; con menos de 20, se mantienen todos. |
 | Tamaño | El tamaño declarado se quita si menos de la mitad de las empresas reveladas son de ese tamaño. |
 
 Con menos de 8 contactos, o si la lectura falla, vale el «Perfil» como antes. El recomendado guarda con cuántos contactos se movió
@@ -789,6 +789,40 @@ Sin otra persona que valga la pena, el envío se completa con los mejores que ha
 de niveles con la que se eligió (`criteria.habits.levels`). Un cliente de una sola área, o una persona sin revelaciones, se elige
 por puntaje, igual que antes.
 
+## Desde el 30 de diciembre: que se vean y que sirvan
+
+**Qué se vio en diciembre.** Se abría uno de cada cinco envíos y casi todo lo guardado era de dos personas. Las causas:
+
+- **El enlace abría donde la persona no tenía sesión.** Los correos abren en la dirección pública y parte del equipo usa la propia de la
+  app. Tocaban el botón, veían la pantalla de inicio de sesión y se iban.
+- **Los rubros eran los de la empresa, no los de la persona.** Trece personas tenían en su «Perfil» los mismos cinco rubros. Los
+  declarados siempre se mantenían y ocupaban casi todos los lugares: quien solo revelaba envases, plásticos y alimentos recibía
+  retail y minería.
+- **Lo que buscaban por su cuenta no contaba.** Alguien había revelado desde «Buscar prospectos» a 26 personas que ya le habíamos
+  recomendado. La app no lo sabía: mostraba cero guardados, seguía ofreciendo buscarlas y no ofrecía su campaña.
+- **«Rubro: Sin dato» en todas las tarjetas,** aunque el rubro aparecía al lado: el calce se calculaba antes de que el juez lo dijera.
+- **Se enviaron recomendados en feriados.**
+
+**Qué cambia.**
+
+| Tema | Detalle |
+| --- | --- |
+| El enlace | Sin sesión en la dirección pública, prueba una vez en la propia de la app y, si tampoco hay, vuelve a pedir que inicie sesión (`sessionHop`, `docs/dominios.md`). |
+| Rubros | Mandan los que la persona revela (tabla de «Desde el 27 de noviembre»). Las familias de rubros están en `src/lib/industry-families.ts`: «Manufactura» incluye envases, plásticos y química; «Energía», servicios básicos y renovables. Un rubro que la búsqueda no conoce por su nombre se mantiene. |
+| Grupos | Con Apollo caben 12 búsquedas por empresa en vez de 5, para que nadie termine en el grupo de otro con sus rubros. |
+| Ya buscados | Al abrir los contactos, en «Hoy» y antes de preparar los siguientes, un recomendado que la persona ya buscó y que tiene correo queda como guardado, con su nombre completo y su campaña lista (`linkFoundLeads`, `linkRecentDrops`). |
+| Calce | Cuando el juez dice el rubro, la fila «Rubro» y el «por qué» se recalculan (`fitWithIndustry`). Uno de la misma familia dice «En parte». |
+| Feriados | No se preparan ni se envían en feriados de Chile, y «el próximo» dice el día hábil que corresponde. |
+
+**En los correos** (`src/lib/server/lead-drop-writer.ts`).
+
+- La Redactora recibe los servicios completos de la «Ficha de la empresa» o los que la persona eligió (`lead-drop-seller.ts`). Antes
+  recibía los seis primeros, cortados a 120 letras, así que una empresa con trece nunca ofrecía los demás.
+- El tamaño para el que es un servicio («para empresas de 100 a 500 colaboradores») elige el servicio y no se dice: si el contacto es
+  de otro tamaño, ese servicio no se ofrece, salvo que sea el único (`servicesForSize`). La revisión lo pide corregir si aparece.
+- Cada contacto recibe cuatro pruebas, partiendo de una distinta, para que no todos los correos digan la misma.
+- El cargo va en español y cada párrafo empieza con mayúscula.
+
 ## Cómo funciona
 
 1. **Preparación** (`leadDropsTick`, de lunes a viernes de 02:00 a 07:40 de Chile, cada 20 minutos, `/api/cron/lead-drops`; cada equipo solo en los días de su plan, por defecto martes, miércoles y viernes):
@@ -802,7 +836,7 @@ por puntaje, igual que antes.
      - Alguien entra a un grupo si la mitad o más de las palabras de sus cargos y de sus rubros ya están en el grupo, y busca en un país que el grupo busca. Se comparan sin el nivel del cargo («Gerente», «Jefe») y en singular; «RR. HH.», «HR», «Personas», «Capital humano», «Talento humano», «People» y «Talento» cuentan como lo mismo.
      - La búsqueda del grupo suma los cargos y rubros de quien entra, hasta 6 de cada uno, y busca en el país de quien lo abrió.
      - Quien no se parece a ningún grupo tiene su propia búsqueda. El cliente ideal más repetido abre el primer grupo.
-     - **Tope:** `LEAD_DROPS_MAX_GROUPS` búsquedas por empresa al día (5 por defecto). Pasado el tope, cada grupo chico se suma al más parecido.
+     - **Tope:** `LEAD_DROPS_MAX_GROUPS` búsquedas por empresa al día (5 por defecto; 12 con Apollo, que no cobra la búsqueda). Pasado el tope, cada grupo chico se suma al más parecido.
      - **Historia:** hasta el 26 de octubre cada persona tenía su búsqueda (el 21, 35 personas de dos empresas hicieron 11 búsquedas, US$0,99). Del 27 al 29, una por empresa, y quien vendía otra cosa recibía contactos que no eran de su área (Facility recibía Recursos Humanos). Con los perfiles de GrupoExpro del 29 de octubre salen 4 búsquedas: Recursos Humanos (unas 25 personas), Recursos Humanos en servicios y logística (2), Perú (1) y Facility (1).
    - **Cliente ideal completado por ANTON.IA:** el 20 de octubre se completó el de las 31 personas de clientes que no lo tenían. A quien guardó 5 contactos o más, con los cargos y rubros de esos contactos; al resto, con uno por empresa (GrupoExpro: personal externo y RR. HH.; PSOL: selección). Queda marcado (`profile_extended.icpSource = 'anton'`) y «Perfil» lo avisa hasta que la persona lo guarda: si está de acuerdo, «Confirmar» lo deja como suyo sin editar nada.
    - **Una búsqueda por grupo:** Leads Finder (Apify, `code_crafter/leads-finder`) busca solo correos validados. Trae el doble de lo que el grupo necesita más cinco, con un mínimo de diez.

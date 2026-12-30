@@ -168,7 +168,7 @@ export function DropMailFlow({ token, initial, focus, mailboxNotice, bulk = null
       const done = await act({ action: 'approve', leadId: item.leadId });
       if (!done?.provider) return;
       const later = (Array.isArray(done.schedule) ? done.schedule as string[] : []).slice(1).map(shortDay);
-      setNotice({ ok: true, text: `Campaña de ${dropName(item)} programada desde tu ${done.provider}: el primer correo sale en unos minutos${later.length
+      setNotice({ ok: true, text: `Campaña de ${dropName(item)} programada desde tu ${done.provider}: el primer correo sale ${done.sends || 'en unos minutos'}${later.length
         ? ` y ${later.length === 1 ? 'el seguimiento' : 'los seguimientos'} el ${listed(later)}` : ''}. Se detiene sola si responde.` });
     },
     edit: async (item, emails) => {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { appLinkBase, plainOrigin, publicAppOrigin, requestAppOrigin } from './app-origins';
+import { appLinkBase, plainOrigin, publicAppOrigin, requestAppOrigin, sessionHop } from './app-origins';
 import { authCallbackOrigin } from './auth-callback-origin';
 
 const APP = 'https://app.example.test';
@@ -20,6 +20,21 @@ test('the links of the app\'s own emails open at the public address, and at the 
   assert.equal(appLinkBase(`${APP}/`, {}), APP);
   assert.equal(appLinkBase(APP, { APP_PUBLIC_URL: OPEN }), OPEN);
   assert.equal(appLinkBase(APP, { APP_PUBLIC_URL: 'http://open.example.test' }), APP, 'an address that is not plain https is not used');
+});
+
+test('a link of the emails looks for the session at the app\'s own address once, and comes back without one', () => {
+  const env = { APP_PUBLIC_URL: OPEN };
+  const at = (origin: string, hop: string | null, signedIn = false, canonical: string | null = APP) => sessionHop({ signedIn, origin, canonical, hop }, env);
+  assert.deepEqual(at(OPEN, null), { origin: APP, hop: 'ida' });
+  assert.deepEqual(at(APP, 'ida'), { origin: OPEN, hop: 'vuelta' }, 'no session there either: the public address asks to sign in');
+  assert.equal(at(OPEN, 'vuelta'), null, 'and it does not go again');
+  assert.equal(at(OPEN, 'https://evil.example'), null, 'the mark names no place');
+  assert.equal(at(OPEN, null, true), null, 'signed in here');
+  assert.equal(at(APP, 'ida', true), null, 'signed in there: it opens there');
+  assert.equal(at(APP, null), null, 'whoever opens the app\'s own address stays');
+  assert.equal(at(OPEN, null, false, null), null);
+  assert.equal(at(OPEN, null, false, OPEN), null, 'one address for both');
+  assert.equal(sessionHop({ signedIn: false, origin: APP, canonical: APP, hop: 'ida' }, {}), null, 'no public address');
 });
 
 test('a request only picks between the configured addresses', () => {

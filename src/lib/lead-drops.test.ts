@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { DEFAULT_DROP_PLAN, levelCaps, pairReplacements, sparesFor, levelShares, titleLevel, accountsLine, assignDrops, companyDropCriteria, companyKey, companyKeys, criteriaKey, departmentLabel, dropAppHref, dropBulkHref, dropCampaignMessages, dropContactHref, dropInitials, dropTint, dropDay, dropEmailSection, dropSchedule, shortDay, dropFit, dropHabits, dropHref, dropPlanOf, followHabits, dropSubject, dropThreadSubject, dropWorkspaces, exploreSlots, groupByDropSize, personDropPlanOf, planOfPerson, foreignDomain, groupDropPeople, inferCriteria, nextDropDay, personDropCriteria, pickRankedDrops, placeLabel, researchFacts, seniorityLabel, tidyCompany, tidyTitle, whyText, withoutSourceTalk, type DropCandidate, type DropCriteria, type DropScore } from './lead-drops';
+import { DEFAULT_DROP_PLAN, levelCaps, pairReplacements, sparesFor, levelShares, titleLevel, accountsLine, assignDrops, companyDropCriteria, companyKey, companyKeys, criteriaKey, departmentLabel, dropAppHref, dropBulkHref, dropCampaignMessages, dropContactHref, dropInitials, dropTint, dropDay, dropEmailSection, dropSchedule, shortDay, dropFit, fitWithIndustry, dropHabits, dropHref, dropPlanOf, followHabits, dropSubject, dropThreadSubject, dropWorkspaces, exploreSlots, groupByDropSize, personDropPlanOf, planOfPerson, foreignDomain, groupDropPeople, inferCriteria, nextDropDay, personDropCriteria, pickRankedDrops, placeLabel, researchFacts, seniorityLabel, tidyCompany, tidyTitle, whyText, withoutSourceTalk, type DropCandidate, type DropCriteria, type DropScore } from './lead-drops';
 
 const criteria: DropCriteria = { titles: ['Gerente de Personas'], industries: ['retail'], locations: ['Chile'], sizes: [], source: 'perfil' };
 const candidate = (id: string, company: string, extra: Partial<DropCandidate> = {}): DropCandidate => ({
@@ -16,6 +16,13 @@ test('the contact of the day goes out on Tuesdays, Wednesdays and Fridays, in Ch
   assert.equal(dropDay(new Date('2026-10-24T03:30:00.000Z')), false);
   assert.deepEqual(['20', '21', '22', '23', '24', '26'].map(day => nextDropDay(new Date(`2026-10-${day}T15:00:00.000Z`))),
     ['mañana', 'el viernes', 'mañana', 'el martes', 'el martes', 'mañana']);
+});
+
+test('no recommended contacts on a holiday, and the next day said is a working one', () => {
+  const daily = { size: 6, weekdays: [1, 2, 3, 4, 5] };
+  // 8 Dec 2026 is a Tuesday, 25 Dec and 1 Jan are Fridays.
+  assert.deepEqual(['2026-12-07', '2026-12-08', '2026-12-24', '2026-12-25', '2027-01-01'].map(day => dropDay(new Date(`${day}T15:00:00.000Z`), daily)), [true, false, true, false, false]);
+  assert.deepEqual(['2026-12-07', '2026-12-24', '2026-12-31'].map(day => nextDropDay(new Date(`${day}T15:00:00.000Z`), daily)), ['el miércoles', 'el lunes', 'el lunes']);
 });
 
 test('one customer per company: its ficha, else the one most of the team declared, else what the team saved', () => {
@@ -346,7 +353,9 @@ test('a contact\'s emails as a campaign sends them: the first at once, each foll
   assert.deepEqual(dropCampaignMessages({ draft, followUps }, new Date('2026-11-16T15:00:00.000Z')).map(message => message.delayDays), [0, 2, 5, 4]);
   assert.deepEqual(dropSchedule({ draft, followUps }, new Date('2026-11-16T15:00:00.000Z')), ['2026-11-16', '2026-11-18', '2026-11-23', '2026-11-27']);
   // Thursday 12 Nov 2026, late in Chile: the day is Chile's, and Saturday's follow-up goes on Monday.
-  assert.deepEqual(dropSchedule({ draft, followUps }, new Date('2026-11-13T02:30:00.000Z')), ['2026-11-12', '2026-11-16', '2026-11-20', '2026-11-24']);
+  assert.deepEqual(dropSchedule({ draft, followUps }, new Date('2026-11-13T02:30:00.000Z')), ['2026-11-13', '2026-11-16', '2026-11-20', '2026-11-24'],
+    'approved at 23:30 in Chile, the first one goes out the next morning');
+  assert.deepEqual(dropSchedule({ draft, followUps }, new Date('2026-12-23T15:00:00.000Z')).slice(0, 2), ['2026-12-23', '2026-12-28'], 'a follow-up that falls on Christmas waits for the next working day');
   assert.deepEqual(['2026-11-12', '2026-11-14', '2026-12-01'].map(shortDay), ['jue 12 nov', 'sáb 14 nov', 'mar 1 dic']);
 });
 
@@ -533,7 +542,7 @@ test('a customer follows what its person reveals: the country, the roles they lo
   assert.deepEqual(mine.locations, ['Colombia'], 'not the Chile of the «Perfil»');
   assert.deepEqual(mine.titles, ['Gerente de Personas', 'Gerente de Recursos Humanos', 'Human Resources Manager', 'Directora de Talento Humano', 'Head of Human Talent'],
     'operations and recruitment, which this person does not reveal, are left out; the titles revealed most come in');
-  assert.deepEqual(mine.industries, ['Retail', 'Logística', 'Energía'], 'the declared ones stay, with the one revealed most');
+  assert.deepEqual(mine.industries, ['Energía', 'Retail', 'Logística'], 'the ones revealed most go first; one no family knows by its name here stays');
   assert.deepEqual(mine.sizes, [], 'ten of twenty-two companies are of 51 to 200: the size is not what this person keeps to');
   assert.deepEqual(mine.habits, { contacts: 22, levels }, 'with how what they reveal splits between management, heads of area and staff');
   assert.equal(mine.source, 'perfil');
@@ -557,6 +566,29 @@ test('a customer follows what its person reveals: the country, the roles they lo
   const same = followHabits({ ...declared, industries: ['Logística'] }, dropHabits(reveals(9, { title: 'Gerente de Personas', industry: 'logistics & supply chain', country: 'Chile' })),
     label => label.toLowerCase().startsWith('log') ? 'logistics' : label)!;
   assert.deepEqual(same.industries, ['Logística'], 'the same industry under two names is one');
+});
+
+test('the declared industries nobody of them is revealed in give way to the ones the person works', () => {
+  // 30 Dec 2026: thirteen people had the company's five industries in their «Perfil», and got retail and mining whatever they revealed.
+  const key = (label: string) => ({ Retail: 'retail', 'Logística': 'logistics & supply chain', Manufactura: 'machinery', 'Minería': 'mining & metals', 'Construcción': 'construction', 'Energía': 'oil & energy' } as Record<string, string>)[label] ?? label.toLowerCase();
+  const declared: DropCriteria = { titles: ['Gerente General'], industries: ['Retail', 'Logística', 'Manufactura', 'Minería', 'Construcción', 'Servicios de siempre'], locations: ['Chile'], sizes: [], source: 'perfil' };
+  const shown = [...reveals(8, { industry: 'Packaging & containers' }), ...reveals(5, { industry: 'Farming' }), ...reveals(4, { industry: 'Plastics' }), ...reveals(3, { industry: 'Food production' }), ...reveals(1, { industry: 'Retail' })];
+  assert.deepEqual(followHabits(declared, dropHabits(shown), key)!.industries, ['Packaging & containers', 'Farming', 'Plastics', 'Food production', 'Manufactura', 'Servicios de siempre'],
+    'manufacturing is what packaging and plastics are; retail, once in twenty-one, is not what they work; one the search has no name for stays');
+  assert.deepEqual(followHabits(declared, dropHabits(shown.slice(0, 15)), key)!.industries.slice(0, 5), declared.industries.slice(0, 5), 'fifteen reveals add, they do not take away');
+  const energy = followHabits({ ...declared, industries: ['Energía', 'Retail'] }, dropHabits([...reveals(12, { industry: 'Utilities' }), ...reveals(9, { industry: 'Oil & energy' })]), key)!;
+  assert.deepEqual(energy.industries, ['Utilities', 'Energía'], 'one the person named goes by their name, and once');
+  assert.deepEqual(followHabits(declared, dropHabits(reveals(25, { title: 'Gerente General' })), key)!.industries, declared.industries, 'reveals without an industry say nothing of it');
+});
+
+test('the fit says the industry once it is known, though the search did not bring it', () => {
+  const unknown = [{ criterion: 'Cargo', theirs: 'Gerente', wanted: 'Gerente', match: 'yes' as const }, { criterion: 'Rubro', theirs: 'Sin dato', wanted: 'Retail', match: 'unknown' as const }];
+  const row = (industry: string | null, same?: (wanted: string) => boolean | 'related') => fitWithIndustry({ industry, fit: unknown as any }, ['Retail'], same)!.map(entry => [entry.criterion, entry.theirs, entry.match]);
+  assert.deepEqual(row('Retail'), [['Cargo', 'Gerente', 'yes'], ['Rubro', 'Retail', 'yes']]);
+  assert.deepEqual(row('Supermercados', () => 'related')[1], ['Rubro', 'Supermercados', 'partial'], 'one of the same family is in part it');
+  assert.deepEqual(row('Minería', () => false)[1], ['Rubro', 'Minería', 'no']);
+  assert.deepEqual(row(null)[1], ['Rubro', 'Sin dato', 'unknown']);
+  assert.equal(fitWithIndustry({ industry: 'Retail' }, ['Retail']), undefined);
 });
 
 test('the level of a title, and how what a person reveals splits between levels', () => {

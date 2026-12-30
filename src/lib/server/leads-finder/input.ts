@@ -1,4 +1,5 @@
 import type { LeadSearchInput } from '@/lib/server/apollo-provider/validation';
+import { industryLabel } from '@/lib/companies/coverage';
 import { LEADS_FINDER_ENUMS as ENUMS } from './actor-enums';
 
 /**
@@ -118,13 +119,20 @@ const INDUSTRY_ALIASES: Record<string, string> = {
   empaque: 'packaging & containers', courier: 'package/freight delivery',
 };
 
+/** The names the app itself shows («Servicios financieros», «Comercio mayorista»), back to the actor's: the first one that shows it so. */
+const INDUSTRY_LABELS = new Map<string, string>();
+for (const name of ENUMS.company_industry) {
+  const label = fold(industryLabel(name) || '');
+  if (label && !INDUSTRY_LABELS.has(label)) INDUSTRY_LABELS.set(label, name);
+}
+
 /**
- * An industry as the actor names it, from how people write it: its own name, an alias, or an alias among its words
- * («seguridad privada y vigilancia» → security & investigations). Null when nothing fits.
+ * An industry as the actor names it, from how people write it: its own name, an alias, the name the app shows it by, or an alias
+ * among its words («seguridad privada y vigilancia» → security & investigations). Null when nothing fits.
  */
 export function leadsFinderIndustry(value: string) {
   const key = fold(value);
-  const exact = INDUSTRY_ALIASES[key] || (INDUSTRIES.has(key) ? INDUSTRIES.get(key) : undefined);
+  const exact = INDUSTRY_ALIASES[key] || INDUSTRIES.get(key) || INDUSTRY_LABELS.get(key);
   if (exact) return exact;
   const padded = ` ${key} `;
   const alias = Object.keys(INDUSTRY_ALIASES).find(name => padded.includes(` ${name} `));

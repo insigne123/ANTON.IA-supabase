@@ -127,6 +127,8 @@ test('the address of the email shows nothing of its own: it sends the person to 
   assert.match(page, /if \(focus\) params\.set\('c', focus\);\s*if \(todos === 'correo' \|\| todos === 'telefono'\) params\.set\('todos', todos\);[\s\S]{0,160}if \(focus && single\(query\.enriquecer\) === '1'\) params\.set\('enriquecer', '1'\);\s*if \(focus && single\(query\.llamar\) === '1'\) params\.set\('llamar', '1'\);/);
   // Signed in with another account: said, instead of an app that has no such contacts.
   assert.match(page, /if \(viewer && viewer !== scope\.userId\) \{\s*return <Notice title="Estos contactos son de otra cuenta"/);
+  // Without that session here, the link tries the app's own address once (sessionHop) before the app asks to sign in.
+  assert.match(page, /const hop = await elsewhere\(token, query, viewer === scope\.userId\);\s*if \(hop\) \{\s*target = hop;/);
   // The redirect is thrown outside the try, so it is never shown as a broken link; the page of its own is gone.
   assert.ok(page.indexOf('redirect(target);') > page.indexOf('Este enlace no está disponible'));
   assert.doesNotMatch(page, /DropMailFlow|DropAppFrame|mailDropView/);

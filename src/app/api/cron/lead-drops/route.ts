@@ -3,7 +3,7 @@ import { generateStructured } from '@/ai/openai-json';
 import { dayInZone } from '@/lib/admin/chile-time';
 import { DEFAULT_DROP_PLAN, dropDay, dropWorkspaces, groupByDropSize, planOfPerson } from '@/lib/lead-drops';
 import { readAlertsEmail } from '@/lib/server/daily-alerts';
-import { DROP_WRITE_ROUND, FINDER_GROUP_MS, dropPlans, dropsEnabled, dropsMonthlyUsd, monthSpend, personDropPlans, personPlanKey, planOrganizationDrops, restingPeople, writeDrop } from '@/lib/server/lead-drops';
+import { DROP_WRITE_ROUND, FINDER_GROUP_MS, dropPlans, dropsEnabled, dropsMonthlyUsd, linkRecentDrops, monthSpend, personDropPlans, personPlanKey, planOrganizationDrops, restingPeople, writeDrop } from '@/lib/server/lead-drops';
 import { dropBriefEnabled, researchDropContact } from '@/lib/server/lead-drop-research';
 import { canEmailEveryone, isTestAddress } from '@/lib/server/self-email';
 import { getSupabaseAdminClient } from '@/lib/server/supabase-admin';
@@ -128,6 +128,8 @@ export async function POST(request: Request) {
       for (const [userId, workspaces] of homes) {
         if (!resting.has(userId)) for (const organizationId of workspaces) byOrg.set(organizationId, [...(byOrg.get(organizationId) || []), userId]);
       }
+      // What they looked up on their own counts before the next ones are chosen (linkFoundLeads).
+      if (homes.size) await linkRecentDrops(admin, [...homes.keys()], now).catch(() => undefined);
       let spent = await monthSpend(admin, now);
       const budget = dropsMonthlyUsd();
       for (const [organizationId, people] of byOrg) {

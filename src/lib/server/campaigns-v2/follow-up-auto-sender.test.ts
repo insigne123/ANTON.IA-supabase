@@ -32,6 +32,7 @@ test('auto-send pauses on weekends without claiming steps', async () => {
     sendStep: async () => 'sent',
   });
   assert.equal(isAutoSendBusinessDay(new Date('2026-09-12T15:00:00.000Z')), false);
+  assert.equal(isAutoSendBusinessDay(new Date('2026-12-25T15:00:00.000Z')), false, 'a holiday in Chile, though a Friday');
   assert.equal(claimed, 0);
   assert.equal(result.checked, 0);
   assert.equal(result.businessDay, false);
