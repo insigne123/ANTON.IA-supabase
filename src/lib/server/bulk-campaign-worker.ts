@@ -1,3 +1,4 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { nextCampaignMessage, type AudiencePerson, type BulkCampaign, type CampaignDelivery, type CampaignRecipient } from '@/lib/bulk-campaigns';
 import { getSupabaseAdminClient } from '@/lib/server/supabase-admin';
 import { getCampaignAttempts, recordCampaignAttempt, sendTrackedCampaignMessage } from '@/lib/server/bulk-campaign-attempts';
@@ -5,6 +6,44 @@ import { loadAudienceForScope } from '@/lib/server/bulk-campaign-audience';
 import { CONFIRMED_SEND_COPY, attemptsConfirmedSent, campaignAttemptAllowsRetry, withConfirmedSends, withSentAttemptsAsDeliveries, type CampaignAttempt } from '@/lib/bulk-campaign-attempts';
 import { recipientEligibility, type RecipientEligibility } from '@/lib/bulk-campaign-eligibility';
 import { isSendingTime } from '@/lib/send-calendar';
+
+/** Campaigns looked at in one run. */
+const RUN_CAMPAIGNS = 20;
+/** Of them, how many places the ones just approved may take, so a pile of approvals never stops the follow-ups. */
+const NEW_CAMPAIGNS = 15;
+/** «Just approved»: long enough for an approval before a long weekend. */
+const NEW_FOR_MS = 5 * 86_400_000;
+
+/**
+ * The campaigns of a run. First the ones approved in the last days of which nothing was ever tried, then the rest in turn. A campaign
+ * stays «approved» when its last email is out, so the queue only grows, and a new one joined at its end: with 433 of them, whoever
+ * approved in December 2026 waited a median of 101 minutes for an email the app said would go out in a few (14 in November).
+ */
+export async function campaignsToWorkOn(client: SupabaseClient, now: number): Promise<BulkCampaign[]> {
+  const approved = () => client.from('bulk_campaigns').select('*').eq('status', 'approved');
+  const isNew = await untriedCampaigns(client, now).catch(() => [] as string[]);
+  const [fresh, turn] = await Promise.all([
+    isNew.length ? approved().in('id', isNew) : { data: [], error: null },
+    approved().order('updated_at').order('id').limit(RUN_CAMPAIGNS),
+  ]);
+  if (turn.error) throw turn.error;
+  const first = ((fresh.error ? [] : fresh.data || []) as BulkCampaign[]).sort(byTurn);
+  const taken = new Set(first.map(campaign => campaign.id));
+  return [...first, ...((turn.data || []) as BulkCampaign[]).filter(campaign => !taken.has(campaign.id))].slice(0, RUN_CAMPAIGNS);
+}
+/** The one looked at longest ago first: one that could not be tried goes behind the other new ones. */
+const byTurn = (a: { id: string; updated_at?: string }, b: { id: string; updated_at?: string }) => String(a.updated_at).localeCompare(String(b.updated_at)) || a.id.localeCompare(b.id);
+async function untriedCampaigns(client: SupabaseClient, now: number): Promise<string[]> {
+  // The hundred approved last (their ids go in the next request's address, which has a limit).
+  const recent = await client.from('bulk_campaigns').select('id,updated_at').eq('status', 'approved').gte('approved_at', new Date(now - NEW_FOR_MS).toISOString())
+    .order('approved_at', { ascending: false }).order('id').limit(100);
+  const ids = ((recent.error ? [] : recent.data || []) as Array<{ id: string; updated_at: string }>).sort(byTurn).map(row => row.id);
+  if (!ids.length) return [];
+  const tried = await client.from('bulk_campaign_attempts').select('campaign_id').in('campaign_id', ids).limit(1000);
+  if (tried.error) return [];
+  const known = new Set(((tried.data || []) as Array<{ campaign_id: string }>).map(row => row.campaign_id));
+  return ids.filter(id => !known.has(id)).slice(0, NEW_CAMPAIGNS);
+}
 
 export type BulkWorkerDependencies = {
   list: () => Promise<BulkCampaign[]>;
@@ -35,12 +74,8 @@ export function bulkWorkerDependencies(): BulkWorkerDependencies {
     audience: campaign => loadAudienceForScope({ client: admin, organizationId: campaign.organization_id }),
     hold: (campaign, message, check) => recordCampaignAttempt(campaign, message.draftId, 'attention', check.code, check.message, null),
     confirm: (campaign, draftId) => recordCampaignAttempt(campaign, draftId, 'sent', 'sent', CONFIRMED_SEND_COPY, null),
-    async list() {
-      // Touching attempted batches rotates the queue so one failing campaign cannot starve others.
-      const { data, error } = await admin.from('bulk_campaigns').select('*').eq('status', 'approved').order('updated_at').order('id').limit(20);
-      if (error) throw error;
-      return data || [];
-    },
+    // Touching attempted batches rotates the queue so one failing campaign cannot starve others.
+    list: () => campaignsToWorkOn(admin, Date.now()),
     async deliveries(campaign) {
       const ids = campaign.recipients.flatMap(person => person.messages.map(message => message.draftId));
       const { data, error } = await admin.from('outbound_dispatches').select('draft_id,status,completed_at,error_message')
