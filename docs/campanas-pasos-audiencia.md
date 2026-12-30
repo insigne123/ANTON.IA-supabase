@@ -43,6 +43,8 @@ Punto 28: la campaña manual necesitaba una revisión completa y una pantalla m�
 
 En diciembre salieron seguimientos automáticos en sábado, domingo, feriado y de noche. Ahora lo que sale solo, primeros correos incluidos, sale **en días hábiles de Chile, de 8:00 a 20:00** (`src/lib/send-calendar.ts`).
 
+**Las campañas recién aprobadas van primero** (`campaignsToWorkOn`, `src/lib/server/bulk-campaign-worker.ts`). El envío automático mira 20 campañas cada cinco minutos, por turno, y una campaña terminada sigue en la fila. Con 433 en la fila, lo recién aprobado esperaba una mediana de 101 minutos (14 en noviembre), y lo aprobado después de las 18:00 podía quedar para el día siguiente. Ahora las aprobadas en los últimos cinco días que nunca se intentaron ocupan hasta 15 de los 20 lugares. Los otros cinco siguen el turno, para no frenar los seguimientos.
+
 - Lo que toca fuera de ese horario espera al siguiente día hábil. No se marca como error ni se salta.
 - La pantalla de la campaña dice «Programado» con la fecha en que saldrá, y al aprobar dice cuándo sale el primero.
 - Los feriados se calculan por regla, con Viernes Santo y los que se corren al lunes. Un feriado que se decrete después hay que agregarlo en `chileHolidays`.

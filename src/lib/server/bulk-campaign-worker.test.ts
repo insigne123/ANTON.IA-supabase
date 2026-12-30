@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { runBulkCampaignWorker, type BulkWorkerDependencies } from './bulk-campaign-worker';
+import { campaignsToWorkOn, runBulkCampaignWorker, type BulkWorkerDependencies } from './bulk-campaign-worker';
+import { memory } from './goals-alerts-test-fixtures';
 import { isSendingTime } from '../send-calendar';
 import { defaultAudience, type AudiencePerson, type BulkCampaign } from '../bulk-campaigns';
 
@@ -180,4 +181,25 @@ test('a request and the cron running together send each message once (same durab
   assert.equal(providerCalls.length, 4, 'four messages, four provider calls');
   assert.equal(new Set(providerCalls).size, 4);
   assert.equal(fromRequest.sent + fromCron.sent, 8, 'both runs report the confirmed send; only one reached the provider');
+});
+test('the ones just approved go first, without leaving the rest out', async () => {
+  const NOW = Date.parse('2026-09-10T15:00:00Z');
+  const at = (minutesAgo: number) => new Date(NOW - minutesAgo * 60_000).toISOString();
+  const row = (id: string, approved: number, touched: number, status = 'approved') => ({ id, status, approved_at: at(approved), updated_at: at(touched), recipients: [] });
+  const old = Array.from({ length: 40 }, (_, index) => row(`old-${String(index).padStart(2, '0')}`, 40_000, 110 - index));
+  const store = (extra: any[], attempts: any[] = []) => memory({ bulk_campaigns: [...old, ...extra], bulk_campaign_attempts: attempts });
+  const ids = async (client: any) => (await campaignsToWorkOn(client, NOW)).map(value => value.id);
+
+  const tried = store([row('new-b', 3, 3), row('new-a', 4, 4), row('sent', 6, 6), row('paused', 2, 2, 'paused')], [{ campaign_id: 'sent', draft_id: 'd', state: 'sent' }]);
+  const run = await ids(tried.client);
+  assert.deepEqual(run.slice(0, 4), ['new-a', 'new-b', 'old-00', 'old-01'], 'the one already tried waits for its turn');
+  assert.equal(run.length, 20);
+
+  const pile = await ids(store(Array.from({ length: 30 }, (_, index) => row(`new-${String(index).padStart(2, '0')}`, 30, 30 - index / 10))).client);
+  assert.equal(pile.filter(id => id.startsWith('new-')).length, 15, 'a pile of approvals leaves room for the follow-ups');
+  assert.equal(pile.filter(id => id.startsWith('old-')).length, 5);
+  assert.equal(new Set(pile).size, 20);
+
+  const missing = memory({ bulk_campaigns: [...old, row('new-a', 4, 4)] }, { missing: ['bulk_campaign_attempts'] });
+  assert.equal((await ids(missing.client))[0], 'old-00', 'without knowing what was tried, in turn, as before');
 });
