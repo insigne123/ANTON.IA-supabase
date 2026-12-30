@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { runBulkCampaignWorker, type BulkWorkerDependencies } from './bulk-campaign-worker';
+import { isSendingTime } from '../send-calendar';
 import { defaultAudience, type AudiencePerson, type BulkCampaign } from '../bulk-campaigns';
 
 function campaign(id: string): BulkCampaign {
@@ -21,6 +23,26 @@ test('worker sends approved due messages without relying on browser state', asyn
   const { deps, sent, touched } = fixture();
   const result = await runBulkCampaignWorker(deps);
   assert.equal(result.sent, 4); assert.equal(sent.length, 4); assert.deepEqual(touched, ['a', 'b']);
+});
+test('outside working days and hours nothing goes out on its own nor is held, and what was confirmed is still recorded', async () => {
+  const confirmed: string[] = [], held: string[] = [];
+  const { deps, sent, touched } = fixture({
+    deliveries: async value => value.id === 'a' ? [{ draft_id: 'a-one', status: 'sent', completed_at: '2026-09-05T00:00:00Z', error_message: null }] : [],
+    attempts: async value => value.id === 'a' ? [{ draft_id: 'a-one', state: 'attention', code: 'invalid_provider_response', message: 'Pendiente.', retry_at: null, updated_at: null }] : [],
+    confirm: async (_campaign, draftId) => { confirmed.push(draftId); }, hold: async (_campaign: unknown, message: any) => { held.push(message.draftId); }, sendingTime: isSendingTime,
+  } as Partial<BulkWorkerDependencies>);
+  // Saturday 12 Sep, Friday 18 Sep (a holiday) and Thursday 10 Sep at 21:00, in Chile.
+  for (const now of ['2026-09-12T15:00:00Z', '2026-09-18T15:00:00Z', '2026-09-11T00:00:00Z']) {
+    const result = await runBulkCampaignWorker({ ...deps, now: () => Date.parse(now) });
+    assert.deepEqual([result.sent, result.attempted], [0, 0], now);
+  }
+  assert.deepEqual([sent, held], [[], []]);
+  assert.equal(confirmed.length, 3);
+  assert.deepEqual(touched, ['a', 'b', 'a', 'b', 'a', 'b'], 'every campaign keeps its turn');
+  assert.equal((await runBulkCampaignWorker({ ...deps, now: () => Date.parse('2026-09-10T15:00:00Z') })).sent, 3, 'on a working day they go out');
+  // «Enviar correos disponibles» carries no such rule: the person decided the moment.
+  assert.equal((await runBulkCampaignWorker({ ...deps, sendingTime: undefined, now: () => Date.parse('2026-09-12T15:00:00Z') })).sent, 3);
+  assert.match(readFileSync(new URL('../../app/api/cron/bulk-campaigns/route.ts', import.meta.url), 'utf8'), /runBulkCampaignWorker\(scheduledWorkerDependencies\(\)\)/, 'the scheduled run carries it');
 });
 test('unknown delivery is not retried; partial failure does not stop other recipients', async () => {
   const { deps, sent } = fixture({ deliveries: async value => value.id === 'a' ? [{ draft_id: 'a-one', status: 'unknown', completed_at: null, error_message: 'unconfirmed' }] : [] });

@@ -1,10 +1,11 @@
 import type { Metadata } from 'next';
 import { createServerComponentClient } from '@supabase/auth-helpers-nextjs';
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { dropHref } from '@/lib/lead-drops';
+import { SESSION_HOP, plainOrigin, requestAppOrigin, sessionHop } from '@/lib/server/app-origins';
 import { resolveDropLink } from '@/lib/server/lead-drop-mail';
 import { LeadDropsError } from '@/lib/server/lead-drops';
 import { getSupabaseAdminClient } from '@/lib/server/supabase-admin';
@@ -21,8 +22,17 @@ async function viewerId() {
     return user?.id ?? null;
   } catch { return null; }
 }
-/** The contacts' own page inside the app (LeadDropFlow), told what the email's button asked for. */
-function inApp(dropId: string, query: Record<string, string | string[] | undefined>) {
+/** The email's button at the other address of the app, when the person has no session at this one (sessionHop). Null to stay here. */
+async function elsewhere(token: string, query: Record<string, string | string[] | undefined>, signedIn: boolean) {
+  const canonical = plainOrigin(process.env.CANONICAL_APP_URL || process.env.NEXT_PUBLIC_APP_URL);
+  const next = sessionHop({ signedIn, canonical, origin: requestAppOrigin(await headers(), canonical || ''), hop: single(query[SESSION_HOP]) });
+  if (!next) return null;
+  const params = askedFor(query);
+  params.set(SESSION_HOP, next.hop);
+  return `${next.origin}/contactos/${encodeURIComponent(token)}?${params}`;
+}
+/** What the email's button asked for. */
+function askedFor(query: Record<string, string | string[] | undefined>) {
   const params = new URLSearchParams();
   const focus = single(query.c);
   const todos = single(query.todos);
@@ -31,7 +41,11 @@ function inApp(dropId: string, query: Record<string, string | string[] | undefin
   // «Enriquecer y revisar · 1 crédito» of one contact: inside the app, behind the session, the lookup starts on arrival.
   if (focus && single(query.enriquecer) === '1') params.set('enriquecer', '1');
   if (focus && single(query.llamar) === '1') params.set('llamar', '1');
-  const search = params.toString();
+  return params;
+}
+/** The contacts' own page inside the app (LeadDropFlow), told what the email's button asked for. */
+function inApp(dropId: string, query: Record<string, string | string[] | undefined>) {
+  const search = askedFor(query).toString();
   return `${dropHref(dropId)}${search ? `?${search}` : ''}`;
 }
 const Notice = ({ title, text, href, action }: { title: string; text: string; href: string; action: string }) => <main className="mx-auto flex min-h-screen w-full max-w-md flex-col justify-center px-4 py-12">
@@ -46,8 +60,9 @@ const Notice = ({ title, text, href, action }: { title: string; text: string; hr
  * the person to those contacts inside the app, in their account (16 Nov 2026, the owner: «lo que quería era que el redireccionamiento
  * lo llevara a su cuenta en la app, porque estos mails solo le llegarán a usuarios que hayan iniciado sesión alguna vez»). The signed
  * link says which contacts (src/lib/server/lead-drop-link.ts); the app's own page shows them (`/dashboard/contactos/<id>`, LeadDropFlow),
- * with the contact, «Enriquecer los N» or the call the button asked for. Without a session the app asks to sign in and then opens
- * them; signed in with another account, the person is told which one the email is for, since that account has no such contacts.
+ * with the contact, «Enriquecer los N» or the call the button asked for. Without a session here but with one at the app's own address,
+ * they open there (sessionHop, 30 Dec 2026); without one at either, the app asks to sign in and then opens them. Signed in with
+ * another account, the person is told which one the email is for, since that account has no such contacts.
  *
  * Opening it only reads: every step is a button inside the app.
  */
@@ -57,11 +72,16 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   try {
     const { dropId, scope } = await resolveDropLink(getSupabaseAdminClient(), token);
     const viewer = await viewerId();
-    if (viewer && viewer !== scope.userId) {
-      return <Notice title="Estos contactos son de otra cuenta" action="Ir a ANTON.IA" href="/dashboard"
-        text="Este correo llegó para otra cuenta de ANTON.IA que la que tienes abierta en este navegador. Cierra sesión, entra con la cuenta que recibió el correo y vuelve a tocar el botón." />;
+    const hop = await elsewhere(token, query, viewer === scope.userId);
+    if (hop) {
+      target = hop;
+    } else {
+      if (viewer && viewer !== scope.userId) {
+        return <Notice title="Estos contactos son de otra cuenta" action="Ir a ANTON.IA" href="/dashboard"
+          text="Este correo llegó para otra cuenta de ANTON.IA que la que tienes abierta en este navegador. Cierra sesión, entra con la cuenta que recibió el correo y vuelve a tocar el botón." />;
+      }
+      target = inApp(dropId, query);
     }
-    target = inApp(dropId, query);
   } catch (error) {
     const known = error instanceof LeadDropsError;
     const expired = known && error.status === 410;

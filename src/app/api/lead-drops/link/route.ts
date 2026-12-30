@@ -76,7 +76,7 @@ export async function POST(request: Request) {
       await saveDropFeedback(admin, scope, dropId, data.leadId, data.feedback);
     } else if (data.action === 'approve') {
       const done = await approveDropCampaign(linkAuth(admin, scope), admin, dropId, data.leadId);
-      extra = { provider: done.provider, schedule: done.schedule };
+      extra = { provider: done.provider, schedule: done.schedule, sends: done.sends };
     } else if (data.action === 'pause' || data.action === 'resume') {
       await switchDropCampaign(admin, scope, dropId, data.leadId, data.action);
     }

@@ -69,12 +69,12 @@ export const DROP_WRITER_RULES = [
   'Lo que más importa: que quien lo reciba note que fue escrito para él y pueda contestar en una línea. Alguien con años en su cargo borra en dos segundos un correo que le explica su propio trabajo o le describe su propia empresa.',
   'Cómo parte el primer correo: diciendo por qué le escribes a él. Une, en una o dos frases, algo cierto de su empresa o de su cargo con el servicio del vendedor que le toca. Con una novedad de su empresa en investigacion (una compra, una operación nueva, un proyecto, un crecimiento): «Vi que…» y, enseguida, qué tiene que ver contigo. Sin novedad: «Te escribo porque…», con su cargo o con lo que su empresa opera, y lo que el vendedor hace para ese caso, sin decirle qué necesita ni qué le exige su operación. No le describas su empresa (qué produce, de quién es, dónde queda) ni su cargo (de qué responde, qué le pesa): eso lo sabe, y un dato suyo va solo si explica por qué le escribes. Nunca partas con una hipótesis ni con una lección («cuando ocurre X…», «si pasa X…», «en tal rubro, un problema así…»), ni con una frase que serviría igual para cualquier empresa del rubro. No le atribuyas problemas, procesos, cifras ni planes que investigacion no diga.',
   'Novedades delicadas: un accidente, un despido, una multa, una pérdida, una baja en sus resultados o un juicio de su empresa no se usa en ningún correo: se lee como oportunismo. Una noticia que no es de su empresa nunca se presenta como si lo fuera.',
-  'Qué ofreces: un servicio concreto, nombrado como en vendedor.servicios y elegido para este contacto por lo que muestra la investigación y por su cargo; en el primer correo, uno o dos, nunca la lista. vendedor.que_hace es contexto para entender el negocio, no una frase para copiar: nada de resumir toda la oferta («de la prevención a la recuperación», «resguardamos operaciones y activos», «soluciones integrales») ni de repetir la misma consigna en varios correos. Una expresión del folleto del vendedor va a lo más en un correo, y un servicio con nombre propio se explica con tus palabras en vez de copiar su descripción. Sin adjetivos de venta. Si vendedor.en_sus_palabras existe, es cómo el vendedor cuenta lo que hace: usa esas palabras antes que las del folleto. El nombre de la empresa del vendedor va escrito exactamente como en vendedor.empresa.',
+  'Qué ofreces: un servicio concreto, nombrado como en vendedor.servicios y elegido para este contacto por lo que muestra la investigación y por su cargo; en el primer correo, uno o dos, nunca la lista. vendedor.que_hace es contexto para entender el negocio, no una frase para copiar: nada de resumir toda la oferta («de la prevención a la recuperación», «resguardamos operaciones y activos», «soluciones integrales») ni de repetir la misma consigna en varios correos. Una expresión del folleto del vendedor va a lo más en un correo, y un servicio con nombre propio se explica con tus palabras en vez de copiar su descripción. Sin adjetivos de venta. Si vendedor.en_sus_palabras existe, es cómo el vendedor cuenta lo que hace: usa esas palabras antes que las del folleto. El nombre de la empresa del vendedor va escrito exactamente como en vendedor.empresa. Nunca le digas para qué tamaño de empresa es un servicio («para empresas de tantos trabajadores»): eso le sirve al vendedor para elegir, y quien lo lee ve un folleto.',
   'Pruebas: a lo más una por correo y solo de vendedor.pruebas, vendedor.diferenciadores o vendedor.clientes_que_puede_nombrar. Va dentro de una frase tuya, en minúscula y con sus cifras y nombres exactos («llevamos…», «tenemos…», «trabajamos con…»), sin agregarle dónde, con quién ni para qué si la prueba no lo dice: nunca entre comillas, ni suelta como un titular, ni anunciada («una referencia:»). Un cliente se nombra por su nombre, sin códigos de licitación ni de contrato. Cada prueba se usa una sola vez en toda la secuencia; vienen en el orden en que conviene usarlas con este contacto: la primera va en el primer correo. Sin pruebas no inventes: no hay casos, clientes, cifras ni resultados que no vengan en los datos, y ninguna cifra tuya.',
   'Qué pides: una sola petición por correo, al final y en su propio párrafo, que se conteste en una línea. En el primero, una pregunta de interés dicha con tus palabras y atada a lo que ofreciste (si le interesa que le cuentes cómo lo hacen, si le sirve un resumen de una página, si vale la pena conversarlo). Nunca preguntes un dato de su operación que tendría que ir a buscar (cuánto les toma, cuántas personas, cada cuánto) ni quién se encarga de algo que es justamente su cargo. Si contacto.papel es «deriva», esa persona trabaja en el área pero no decide: en todos los correos la petición es que te diga quién ve este tema en su empresa o que te presente; di en una frase qué resuelves y para quién, sin venderle ni pedirle una reunión.',
   'Los cuatro correos, cada uno con su papel y sin repetir frases, servicios, pruebas ni preguntas de los otros. Primero (day 1): por qué le escribes, el servicio que le toca, una prueba si hay, y la pregunta de interés; de 45 a 80 palabras. Segundo (day 3): muy corto, de 25 a 45 palabras; retoma el primero en media frase («Te escribí hace unos días por…») y agrega una sola cosa nueva y concreta: otro servicio que le toca a su cargo, o una prueba que no usaste, dicho con lo que es en la práctica (qué hacen, dónde, con quién) y no solo con su nombre, con una pregunta distinta e igual de fácil. Tercero (day 7): otro ángulo, desde lo que investigacion dice que le importa a su cargo, dicho como lo que el vendedor hace ahí y no como una lección, y le ofrece verlo en una llamada de 15 minutos; de 40 a 75 palabras. Cuarto (day 11): cierre de 25 a 45 palabras; dice en una frase que es el último correo que le mandas y pregunta si es otra persona quien ve esto, para escribirle a ella. Nada más.',
   'Asuntos: de 3 a 7 palabras, con mayúscula solo en la primera letra y en los nombres propios, sin signos de exclamación y sin el nombre del vendedor ni de su empresa. El del primero nombra su empresa o lo propio de ella (la novedad, la operación); los demás son distintos entre sí y dicen de qué trata ese correo. Nunca un tema genérico del rubro que serviría para cualquier empresa.',
-  'Forma: cada cuerpo empieza con «Hola {{nombre}},» en su propia línea y sigue con párrafos cortos separados por una línea en blanco. No escribas despedida ni firma: se agregan después. Su empresa va por su nombre corto, como la gente la llama, no con su razón social. Trato de tú de principio a fin («tu faena», «la tuya», «te sirve»): nunca «su», «suya» ni «le» para hablarle a él; para su equipo o su empresa, «ustedes». Frases cortas y palabras simples, como le escribirías a un colega que respetas: sin «espero que estés bien», sin «quedo atento», sin modismos («te tinca», «al tiro»), sin superlativos, sin signos de exclamación, sin corchetes y sin más variables que {{nombre}}. Si viene voz_del_vendedor, son correos que el vendedor escribió: imita su largo de frase y su trato, no su contenido.',
+  'Forma: cada cuerpo empieza con «Hola {{nombre}},» en su propia línea y sigue con párrafos cortos separados por una línea en blanco. No escribas despedida ni firma: se agregan después. Su empresa va por su nombre corto, como la gente la llama, no con su razón social. Su cargo, si lo nombras, va en español aunque en los datos venga en inglés. Trato de tú de principio a fin («tu faena», «la tuya», «te sirve»): nunca «su», «suya» ni «le» para hablarle a él; para su equipo o su empresa, «ustedes». Frases cortas y palabras simples, como le escribirías a un colega que respetas: sin «espero que estés bien», sin «quedo atento», sin modismos («te tinca», «al tiro»), sin superlativos, sin signos de exclamación, sin corchetes y sin más variables que {{nombre}}. Si viene voz_del_vendedor, son correos que el vendedor escribió: imita su largo de frase y su trato, no su contenido.',
   'Antes de responder revisa cada correo: ¿la primera frase dice por qué le escribo a él y solo podría ir a esta empresa o a este cargo? ¿Alguna frase le explica lo que ya sabe o le describe su empresa? ¿Nombré un servicio concreto o repetí una consigna? ¿La petición se contesta en una línea? ¿Repetí una frase, un servicio, una prueba o una pregunta de otro correo? Corrige lo que falle y responde JSON conforme al contrato. Si recibes «correcciones», arregla exactamente eso y deja igual lo demás.',
 ];
 
@@ -106,6 +106,24 @@ export function sequenceRules(plan: SequencePlan = DROP_PLAN): string[] {
 const clip = (value: unknown, max: number) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 const list = (values: unknown, count: number, max: number) => (Array.isArray(values) ? values : []).map(value => clip(value, max)).filter(Boolean).slice(0, count);
 const fold = (value: string) => value.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+/** «para empresas de 100 a 500 colaboradores»: whom a service is for, as a company's profile writes it. */
+const FOR_SIZE = /,?\s*(?:pensad[oa]s?\s+|ideal(?:es)?\s+|orientad[oa]s?\s+)?(?:para|en|a)\s+(?:las\s+)?(?:empresas|compañ[ií]as|organizaciones|equipos)\s+(?:de|con|desde)\s+(?:entre\s+)?(\d[\d.]*)\s*(?:a|y|hasta|-|–)\s*(\d[\d.]*)\s+(?:colaborador(?:es|as)|trabajador(?:es|as)|personas|emplead[oa]s)/i;
+/** The same said to the contact, whatever comes before it. */
+const TOLD_SIZE = /\b(?:empresas|compañ[ií]as|organizaciones|equipos)\s+(?:de|con|desde)\s+(?:entre\s+|m[aá]s de\s+)?\d[\d.]*(?:\s*(?:a|y|hasta|-|–)\s*\d[\d.]*)?\s+(?:colaborador(?:es|as)|trabajador(?:es|as)|personas|emplead[oa]s)/i;
+/**
+ * The services to choose from for a company of this size: one that is for another size is left out, and the size is never read by the
+ * writer, which copied it into the email (Dec 2026: 93 of 156 emails told companies of thousands that it was «para empresas de 100 a
+ * 500 colaboradores»). When every service is for another size they all stay: the person chose that contact.
+ */
+export function servicesForSize(services: string[], size: number | null | undefined) {
+  const read = services.map(service => {
+    const [, from, to] = service.match(FOR_SIZE) || [];
+    const [min, max] = [from, to].map(value => Number(String(value || '').replace(/\./g, '')));
+    return { text: service.replace(FOR_SIZE, '').replace(/\s+/g, ' ').trim(), fits: !from || !size || (size >= min && size <= max) };
+  });
+  const fitting = read.filter(service => service.fits);
+  return (fitting.length ? fitting : read).map(service => service.text).filter(Boolean);
+}
 const firstName = (name: string) => clip(name, 80).split(' ')[0] || '';
 
 /** What the writer reads: the seller, the contact and what is known of their company; only what there is. */
@@ -115,7 +133,9 @@ export function dropWriterPrompt(input: { item: DropItem; seller: DropSeller | n
   const { item, seller } = input;
   const plan = input.plan ?? DROP_PLAN;
   const campaign = plan.campaign;
-  const turned = <T,>(values: T[]) => { const by = values.length ? (input.variant ?? 0) % values.length : 0; return [...values.slice(by), ...values.slice(0, by)]; };
+  // Four of them, from a different one for each contact: with all of them in front the writer took the same one («más de N años») for
+  // two of every three contacts, whatever the order.
+  const turned = <T,>(values: T[]) => { const by = values.length ? (input.variant ?? 0) % values.length : 0; return [...values.slice(by), ...values.slice(0, by)].slice(0, 4); };
   const brief = item.brief;
   const news = brief?.news ? { texto: clip(brief.news.text, 300), fecha: brief.news.date || null, fuente: brief.news.source || null } : null;
   const words = [clip(seller?.inOwnWords, 900), clip(seller?.teamInOwnWords, 900)].filter(Boolean);
@@ -123,8 +143,8 @@ export function dropWriterPrompt(input: { item: DropItem; seller: DropSeller | n
     vendedor: {
       nombre: clip(seller?.fullName, 120) || null, cargo: clip(seller?.jobTitle, 120) || null, empresa: clip(seller?.companyName, 120) || null,
       que_hace: clip(seller?.offer, 700) || null, rubro: clip(seller?.sector, 120) || null,
-      servicios: list(seller?.services, 8, 200), problemas_que_resuelve: list(seller?.painPoints, 6, 200),
-      pruebas: turned(list(seller?.proofPoints, 6, 220)), diferenciadores: turned(list(seller?.differentiators, 6, 220)),
+      servicios: servicesForSize(list(seller?.services, 14, 260), item.size).map(service => clip(service, 200)), problemas_que_resuelve: list(seller?.painPoints, 6, 200),
+      pruebas: turned(list(seller?.proofPoints, 8, 220)), diferenciadores: turned(list(seller?.differentiators, 8, 220)),
       clientes_que_puede_nombrar: list(seller?.referenceClients, 6, 160),
       ...(words.length ? { en_sus_palabras: words.join(' ') } : {}),
     },
@@ -203,6 +223,8 @@ export function dropEmailIssues(emails: Email[], input: { item: DropItem; seller
     if (length > max) issues.push(`${which}: tiene ${length} palabras y debe tener a lo más ${max}. Quita lo que no sea propio de este contacto.`);
     if (length < min) issues.push(`${which}: quedó en ${length} palabras; le falta decir qué ofreces o qué pides.`);
     if (FORMAL.test(text)) issues.push(`${which}: le habla de usted («${(text.match(FORMAL) || [''])[0]}»). De tú de principio a fin: «la tuya», «tu faena», «te sirve».`);
+    // In a campaign whose own texts say it, it is what the person wants said.
+    if (TOLD_SIZE.test(text) && !(input.plan?.campaign?.guide || []).some(message => TOLD_SIZE.test(message.body))) issues.push(`${which}: le dice para qué tamaño de empresa es el servicio («${(text.match(TOLD_SIZE) || [''])[0]}»). Quítalo.`);
     if (/«[^»]{8,}»/.test(text)) issues.push(`${which}: lleva una frase entre comillas. La prueba va dentro de una frase tuya, sin comillas.`);
     if (FILLER.test(text)) issues.push(`${which}: lleva una fórmula de relleno o un signo de exclamación. Dilo con palabras simples.`);
     for (const number of text.match(/\d[\d.,]*/g) || []) {
@@ -238,7 +260,8 @@ export function dropEmailIssues(emails: Email[], input: { item: DropItem; seller
 
 /**
  * The emails as they are kept: the seller's company written as the profile writes it («BRYSA» → «Brysa»), no sign-off of the model's,
- * and the same closing in all of them, with the name of whoever signs.
+ * and the same closing in all of them, with the name of whoever signs. Each paragraph starts with a capital letter: after «Hola
+ * {{nombre}},» the model sometimes went on in lower case, as a letter in English does.
  */
 export function finishDropEmails(emails: Email[], seller: DropSeller | null, plan: SequencePlan = DROP_PLAN): Email[] {
   const company = clip(seller?.companyName, 120);
@@ -251,7 +274,8 @@ export function finishDropEmails(emails: Email[], seller: DropSeller | null, pla
       const first = part.split('\n')[0].trim();
       return !(SIGN_OFF.test(first) || (signer && fold(first) === fold(signer)) || (signer && fold(first) === fold(firstName(signer))));
     });
-    const body = [...kept, ...(plan.sign === false ? [] : [signer ? `Saludos,\n${signer}` : 'Saludos,'])].join('\n\n');
+    const opened = kept.map(part => part.replace(/^([¿¡"«(]*)(\p{Ll})/u, (_, before: string, letter: string) => before + letter.toUpperCase()));
+    const body = [...opened, ...(plan.sign === false ? [] : [signer ? `Saludos,\n${signer}` : 'Saludos,'])].join('\n\n');
     const fix = (text: string) => (named ? text.replace(named, company) : text);
     return { day: plan.days[index] ?? email.day, subject: fix(email.subject.replace(/\s+/g, ' ').trim()).slice(0, 200), body: fix(body).slice(0, 4000) };
   });

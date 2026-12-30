@@ -3,7 +3,7 @@ import test from 'node:test';
 
 import { dropEmailSection } from '@/lib/lead-drops';
 import { memory } from './goals-alerts-test-fixtures';
-import { apolloDropEntries, dropDocument, keepDropLead, latestDrop, linkDropLead, planOrganizationDrops, pullStatus, saveDropLeads, widerSizes, writeDrop } from './lead-drops';
+import { apolloDropEntries, dropDocument, keepDropLead, latestDrop, linkDropLead, linkFoundLeads, linkRecentDrops, planOrganizationDrops, pullStatus, saveDropLeads, widerSizes, writeDrop } from './lead-drops';
 import { clearTitleAiCache } from './search/title-ai';
 
 // «Contacto del día» with Apollo's free search (3 Nov 2026): the default provider.
@@ -190,6 +190,30 @@ test('«Enriquecer y guardar»: kept as a saved contact once, then tied to the c
   assert.equal(tables.lead_drops[0].items[0].name, 'Nombre Apellido');
   assert.ok(tables.lead_drops[0].saved_at);
   await assert.rejects(keepDropLead(auth, client, drop.id, id(99)), { status: 404 }, 'only a contact of the drop');
+});
+
+test('someone recommended who was looked up from «Buscar prospectos» shows as saved the next time the drop is read', async () => {
+  const { client, tables } = memory(seed(), unique);
+  await planOrganizationDrops(client, ORG, ['u-ana'], { now: TUESDAY, search: apolloSearch as any, budgetUsd: 3, spentUsd: 0 });
+  await writeDrop(client, tables.lead_drops[0], { generate: fakeGenerate, now: TUESDAY });
+  const drop = tables.lead_drops[0];
+  drop.status = 'sent';
+  const leadId = drop.items[0].leadId;
+  const scope = { organizationId: ORG, userId: 'u-ana' };
+  const row = (extra: Record<string, unknown>) => ({ organization_id: ORG, user_id: 'u-ana', email: 'n@paris.cl', full_name: 'Nombre Apellido', source_provider: 'apollo', source_provider_id: leadId, created_at: '2026-10-21T12:00:00Z', data: {}, ...extra });
+  assert.equal(await linkFoundLeads(client, scope, drop, THURSDAY), drop.items, 'nobody looked up: nothing changes');
+  tables.enriched_leads.push(row({ id: 'e-otro', user_id: 'u-leo' }), row({ id: 'e-sin', email: null }));
+  assert.equal((await linkFoundLeads(client, scope, drop, THURSDAY))[0].savedLeadId, undefined, 'nor by someone else, nor without an email');
+  tables.enriched_leads.pop();
+  tables.enriched_leads.push(row({ id: 'e-7' }));
+  await linkRecentDrops(client, ['u-ana'], THURSDAY);
+  assert.deepEqual([tables.lead_drops[0].items[0].savedLeadId, tables.lead_drops[0].items[0].name], ['e-7', 'Nombre Apellido']);
+  assert.equal(tables.lead_drops[0].saved_at, THURSDAY.toISOString());
+  assert.equal(tables.enriched_leads.find(entry => entry.id === 'e-7').data.leadDrop.followUps.length, 3, 'with the campaign written for them');
+  // A failed read never breaks the drop.
+  const broken = { from: () => { throw new Error('down'); } } as any;
+  const again = [{ ...drop.items[0], savedLeadId: undefined }] as any;
+  assert.equal(await linkFoundLeads(broken, scope, { id: drop.id, items: again }, THURSDAY), again);
 });
 
 test('«Hoy» offers today\'s contact though Leads Finder spent the month\'s budget: Apollo\'s search is free', async () => {
@@ -780,7 +804,7 @@ test('the search goes where the person reveals contacts, for the roles they reve
 
   assert.deepEqual(calls[0].personLocations, ['Colombia'], 'not the Chile of her «Perfil»');
   assert.deepEqual(calls[0].titles, ['Gerente de Personas', 'Directora de Talento Humano', 'Head of Human Resources'], 'operations, which she never reveals, is not searched');
-  assert.deepEqual(calls[0].industryKeywords, ['retail', 'oil & energy']);
+  assert.deepEqual(calls[0].industryKeywords, ['oil & energy', 'retail'], 'the industry she reveals most goes first');
   assert.deepEqual(calls[0].employeeRanges, [], 'none of the companies she reveals is of 51 to 200 people');
   const [drop] = tables.lead_drops;
   assert.deepEqual(drop.criteria.locations, ['Colombia']);

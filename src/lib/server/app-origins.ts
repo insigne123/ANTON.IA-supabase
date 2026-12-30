@@ -42,3 +42,20 @@ export function requestAppOrigin(headers: Headers, canonical: string, env: Env =
   const host = new URL(open).host;
   return [headers.get('x-forwarded-host'), headers.get('host')].some(value => String(value || '').split(',')[0].trim().toLowerCase() === host) ? open : canonical;
 }
+
+/** How far a link of the emails has gone looking for the person's session: `ida`, sent to the app's own address; `vuelta`, back without one. */
+export const SESSION_HOP = 'sesion';
+/**
+ * The other address to try when a link of the app's emails opens where the person has no session (30 Dec 2026). A session belongs to
+ * one address, the emails open at the public one, and a good part of a team was signed in at the app's own: they touched the button
+ * of their contacts, met the sign-in page and left. So, once, the link goes on to the app's own address; with their session there it
+ * opens there, and without it the public address asks to sign in, as before. Null: it stays where it is.
+ *
+ * Both addresses are the ones the server was configured with, and `hop` only says whether it was tried: it never names a place.
+ */
+export function sessionHop(input: { signedIn: boolean; origin: string; canonical: string | null; hop: string | null }, env: Env = process.env): { origin: string; hop: 'ida' | 'vuelta' } | null {
+  const open = publicAppOrigin(env);
+  if (input.signedIn || !open || !input.canonical || open === input.canonical) return null;
+  if (input.origin === open && !input.hop) return { origin: input.canonical, hop: 'ida' };
+  return input.origin === input.canonical && input.hop === 'ida' ? { origin: open, hop: 'vuelta' } : null;
+}

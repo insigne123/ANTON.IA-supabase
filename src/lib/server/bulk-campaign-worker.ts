@@ -4,6 +4,7 @@ import { getCampaignAttempts, recordCampaignAttempt, sendTrackedCampaignMessage 
 import { loadAudienceForScope } from '@/lib/server/bulk-campaign-audience';
 import { CONFIRMED_SEND_COPY, attemptsConfirmedSent, campaignAttemptAllowsRetry, withConfirmedSends, withSentAttemptsAsDeliveries, type CampaignAttempt } from '@/lib/bulk-campaign-attempts';
 import { recipientEligibility, type RecipientEligibility } from '@/lib/bulk-campaign-eligibility';
+import { isSendingTime } from '@/lib/send-calendar';
 
 export type BulkWorkerDependencies = {
   list: () => Promise<BulkCampaign[]>;
@@ -12,6 +13,9 @@ export type BulkWorkerDependencies = {
   attempts: (campaign: BulkCampaign) => Promise<CampaignAttempt[]>;
   touch: (campaign: BulkCampaign) => Promise<void>;
   now: () => number;
+  /** Whether an email may go out on its own at this moment (send-calendar.ts): outside it nothing is tried or held, and it waits for
+   * the next working day. Absent in a send a person asks for («Enviar correos disponibles»), which goes when they say. */
+  sendingTime?: (now: number) => boolean;
   /** 4.1: espaciado minimo entre envios del mismo lote Cowork, en minutos.
    * Ausente en dependencias heredadas: sin fila de lote no hay espaciado. */
   batchSpacing?: (campaign: BulkCampaign) => Promise<number>;
@@ -59,6 +63,9 @@ export function bulkWorkerDependencies(): BulkWorkerDependencies {
   };
 }
 
+/** The scheduled run: what is due goes out on its own, so only on working days and hours. */
+export const scheduledWorkerDependencies = (): BulkWorkerDependencies => ({ ...bulkWorkerDependencies(), sendingTime: isSendingTime });
+
 export async function runBulkCampaignWorker(deps: BulkWorkerDependencies = bulkWorkerDependencies(), budgetMs = 45000, maxAttempts = 20) {
   const started = deps.now();
   const summary = { attempted: 0, sent: 0, deferred: 0, attention: 0, held: 0, campaigns: 0 };
@@ -75,6 +82,8 @@ export async function runBulkCampaignWorker(deps: BulkWorkerDependencies = bulkW
       for (const attempt of attemptsConfirmedSent(loaded, dispatched)) {
         try { await deps.confirm?.(campaign, attempt.draft_id); } catch { summary.attention++; }
       }
+      // At night, on a weekend or on a holiday only the confirmations above are worked on.
+      if (deps.sendingTime && !deps.sendingTime(deps.now())) continue;
       const attempts = withConfirmedSends(loaded, dispatched);
       const deliveries = withSentAttemptsAsDeliveries(dispatched, attempts);
       const spacingMinutes = deps.batchSpacing ? await deps.batchSpacing(campaign) : 0;

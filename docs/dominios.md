@@ -13,6 +13,16 @@ Las dos sirven la misma app. La sesión es por dirección: quien entró por una 
 
 Los correos de la app a sus propios usuarios (`appLinkBase`): avisos de la mañana, «Contacto del día» y «Campaña lista para aprobar», informe semanal, avisos de respuestas y de escalamiento, avisos de Oportunidades (asignación, decisión, fuente caída) y el enlace de una invitación al equipo.
 
+### El enlace de los contactos busca la sesión en las dos (30 de diciembre de 2026)
+
+Como la sesión es por dirección, quien usa la propia de la app tocaba el botón del correo y veía la pantalla de inicio de sesión. Ahora `/contactos/<enlace>` hace esto (`sessionHop`):
+
+1. Con la sesión de esa persona en la dirección pública, abre ahí.
+2. Sin ella, pasa una sola vez a la dirección propia (`?sesion=ida`). Si ahí está su sesión, abre ahí.
+3. Si tampoco está, vuelve a la pública (`?sesion=vuelta`), que pide iniciar sesión como antes o dice que los contactos son de otra cuenta.
+
+La marca solo dice si ya se probó: nunca trae una dirección. Las dos salen de la configuración del servidor.
+
 ## Qué sigue en la dirección propia
 
 - Lo que va dentro de los correos a prospectos: el enlace de desuscripción y el seguimiento de aperturas y clics. Cambiar ese dominio toca la entregabilidad y los enlaces ya enviados, así que es una decisión aparte.

@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { MAX_PERSON_DROP_SIZE } from '@/lib/lead-drops';
 import { AuthError, handleAuthError } from '@/lib/server/auth-utils';
 import { requireHomeAuth } from '@/lib/server/home-auth';
-import { LeadDropsError, dropOwner, keepDropLead, linkDropLead, readDrop, saveDropLeads } from '@/lib/server/lead-drops';
+import { LeadDropsError, dropOwner, keepDropLead, linkDropLead, linkFoundLeads, readDrop, saveDropLeads } from '@/lib/server/lead-drops';
 import { approveDropCampaign, dropEmailsSchema, dropFeedbackSchema, editDropEmails, mailDropCampaign, saveDropFeedback } from '@/lib/server/lead-drop-campaign';
 import { findDropPhone, prepareDropCall, withDropPhones } from '@/lib/server/lead-drop-call';
 import { researchDropLate } from '@/lib/server/lead-drop-late-research';
@@ -39,7 +39,9 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     if ('moved' in drop) return NextResponse.json({ error: 'Estos contactos son de otro de tus espacios de trabajo.', code: 'other_workspace', organizationId: drop.moved }, { status: 409, headers: noStore });
     if ('other' in drop) return NextResponse.json({ error: 'Estos contactos son de otra cuenta de ANTON.IA, no de la que tienes abierta. Cierra sesión y entra con la cuenta que recibió el correo.', code: 'other_account' }, { status: 404, headers: noStore });
     if (!drop.opened_at) await admin.from('lead_drops').update({ opened_at: new Date().toISOString() }).eq('id', drop.id);
-    return NextResponse.json({ id: drop.id, date: drop.drop_date, criteria: drop.criteria, items: await withDropPhones(admin, { organizationId, userId: user.id }, drop.items) }, { headers: noStore });
+    // Whoever they looked up from «Buscar prospectos» already has an email: the drop shows it, with their campaign to approve.
+    const items = await linkFoundLeads(admin, { organizationId, userId: user.id }, drop);
+    return NextResponse.json({ id: drop.id, date: drop.drop_date, criteria: drop.criteria, items: await withDropPhones(admin, { organizationId, userId: user.id }, items) }, { headers: noStore });
   } catch (error) {
     return failure(error);
   }

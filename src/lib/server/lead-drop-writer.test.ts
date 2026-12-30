@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import type { DropItem } from '@/lib/lead-drops';
-import { DROP_EMAIL_DAYS, DROP_WRITER_RULES, dropEmailIssues, dropWriterEnabled, dropWriterModel, dropWriterPrompt, finishDropEmails, sequenceRoles, sequenceRules, writeDropEmails, writeSequence, type DropSeller, type SequencePlan } from './lead-drop-writer';
+import { DROP_EMAIL_DAYS, DROP_WRITER_RULES, dropEmailIssues, dropWriterEnabled, dropWriterModel, dropWriterPrompt, finishDropEmails, sequenceRoles, sequenceRules, servicesForSize, writeDropEmails, writeSequence, type DropSeller, type SequencePlan } from './lead-drop-writer';
 
 const seller: DropSeller = { fullName: 'Carla Muñoz', jobTitle: 'Ejecutiva comercial', companyName: 'Brigadas del Sur', offer: 'Protegemos faenas frente a emergencias.',
   services: ['Planes de emergencia', 'Brigadas de emergencia en faena'], proofPoints: ['Más de 12 años de experiencia', 'Más de 3 millones de horas sin accidentes'],
@@ -62,6 +62,21 @@ test('emails that start from the person, offer one thing and ask one thing pass;
   assert.ok(check(asksWho).some(issue => /propio cargo/.test(issue)));
 });
 
+test('whom a service is for chooses it and is never told: the size of the seller\'s customers stays out of the prompt and of the emails', () => {
+  const services = ['Nómina: externalización de la nómina para empresas de 100 a 500 colaboradores, integrada con tu reloj control', 'Selección: evaluación de postulantes'];
+  assert.deepEqual(servicesForSize(services, 300), ['Nómina: externalización de la nómina, integrada con tu reloj control', 'Selección: evaluación de postulantes']);
+  assert.deepEqual(servicesForSize(services, 4000), ['Selección: evaluación de postulantes'], 'not offered to a company of thousands');
+  assert.deepEqual(servicesForSize(services, null).length, 2, 'a size nobody knows rules nothing out');
+  assert.deepEqual(servicesForSize(services.slice(0, 1), 4000), ['Nómina: externalización de la nómina, integrada con tu reloj control'], 'the only one stays: the person chose that contact');
+  assert.deepEqual(servicesForSize(['Bolsas de 25 a 400 informes', 'Células ágiles para equipos de TI'], 10), ['Bolsas de 25 a 400 informes', 'Células ágiles para equipos de TI'], 'other figures are not a size');
+  const told = change(0, { body: body('Vi que Minera Aurora sumó una planta concentradora. Te escribo porque en Brigadas del Sur armamos planes de emergencia para empresas de 100 a 500 colaboradores.', '¿Te interesa que te cuente cómo?') });
+  assert.ok(check(told).some(issue => /Correo 1: le dice para qué tamaño de empresa es el servicio \(«empresas de 100 a 500 colaboradores»\)/.test(issue)));
+  const plan = { days: [1], campaign: { guide: [{ subject: 'Hola', body: 'Trabajamos con empresas de 100 a 500 colaboradores.' }] } };
+  assert.ok(!dropEmailIssues(told.slice(0, 1), { item, seller, prompt: '100 500', plan }).some(issue => /tamaño de empresa/.test(issue)), 'a campaign whose own texts say it keeps it');
+  const many = { ...seller, proofPoints: ['a1', 'b2', 'c3', 'd4', 'e5', 'f6'] };
+  assert.deepEqual([0, 4].map(variant => JSON.parse(dropWriterPrompt({ item, seller: many, variant })).vendedor.pruebas), [['a1', 'b2', 'c3', 'd4'], ['e5', 'f6', 'a1', 'b2']], 'four proofs each, so not every contact reads the first one');
+});
+
 test('the emails as they are kept: the company as the profile writes it, no closing of the model\'s and the same signature in all four', () => {
   const written = good().map((email, index) => ({ ...email, day: 99, subject: index === 2 ? '  Seguridad   de las dos faenas ' : email.subject,
     body: `${email.body.replace(/Brigadas del Sur/g, 'BRIGADAS DEL SUR')}${index === 0 ? '\n\nSaludos,\nCarla Muñoz\nBrigadas del Sur' : index === 1 ? '\n\nUn abrazo,\nCarla' : ''}` }));
@@ -74,6 +89,8 @@ test('the emails as they are kept: the company as the profile writes it, no clos
   assert.match(kept[0].body, /en Brigadas del Sur armamos/);
   assert.equal(kept[2].subject, 'Seguridad de las dos faenas');
   assert.ok(finishDropEmails(good(), { ...seller, fullName: null })[0].body.endsWith('\n\nSaludos,'));
+  // Each paragraph opens with a capital letter, whatever the model wrote after the greeting.
+  assert.match(finishDropEmails([{ day: 1, subject: 'La planta', body: body('te escribo por la planta nueva.', '¿te sirve un resumen?') }], seller)[0].body, /^Hola \{\{nombre\}\},\n\nTe escribo por la planta nueva\.\n\n¿Te sirve un resumen\?/);
 });
 
 test('written, read by the checks and corrected once: the version with fewer points stays, and a model that gives nothing usable is an error to fall back from', async () => {

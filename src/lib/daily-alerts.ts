@@ -3,6 +3,7 @@ import { isOpportunityAdmin } from '@/lib/commercial-opportunities/workspace';
 import { opportunityAssignHref } from '@/lib/commercial-opportunities/workspace-url';
 import { emailButton, emailCard, emailHeadline, emailNote, emailRow, emailShell } from '@/lib/email-shell';
 import { dropEmailSection, dropHref, dropName, dropSubject, type DropItem } from '@/lib/lead-drops';
+import { isBusinessDay } from '@/lib/send-calendar';
 import type { CreditPrices } from '@/lib/credit-prices';
 import { goalNextStep, goalPace, goalsOff, progressText, type GoalProgress } from '@/lib/weekly-goals';
 
@@ -108,8 +109,8 @@ const weekdayOf = (day: string) => new Date(`${day}T12:00:00.000Z`).getUTCDay();
 const plural = (count: number, one: string, many: string) => `${count.toLocaleString('es-CL')} ${count === 1 ? one : many}`;
 const who = (person: AlertPerson) => `${person.name}${person.company ? ` (${person.company})` : ''}`;
 
-/** Tuesday to Friday: Monday has the weekly report and the weekend has nobody to answer. */
-export const alertDay = (now: Date) => { const weekday = weekdayOf(dayInZone(now)); return weekday >= 2 && weekday <= 5; };
+/** Tuesday to Friday: Monday has the weekly report, and a weekend or a holiday has nobody to answer. */
+export const alertDay = (now: Date) => { const day = dayInZone(now); return weekdayOf(day) >= 2 && isBusinessDay(day); };
 /** Wednesday and Friday: the days a goal that is behind is worth an email on its own. */
 const goalDay = (now: Date) => [3, 5].includes(weekdayOf(dayInZone(now)));
 /** Tuesday and Thursday: the days the contacts with a mobile still to call are worth an email on their own (the other two are the goal's). */

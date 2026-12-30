@@ -14,6 +14,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/context/AuthContext';
 import { organizationService } from '@/lib/services/organization-service';
+import { workspaceName } from '@/lib/workspace-name';
 
 type OrganizationRole = 'owner' | 'admin' | 'member';
 
@@ -87,7 +88,7 @@ export function WorkspaceSwitcher() {
 
       setData((current) => current ? { ...current, activeOrganizationId: nextOrganizationId } : current);
       const nextOrganization = data.organizations.find((organization) => organization.id === nextOrganizationId);
-      window.sessionStorage.setItem(WORKSPACE_FOCUS_KEY, nextOrganization?.name || 'organización seleccionada');
+      window.sessionStorage.setItem(WORKSPACE_FOCUS_KEY, nextOrganization ? workspaceName(nextOrganization) : 'organización seleccionada');
       await refreshOrganization();
     } catch {
       setError('La organización cambió, pero no pudimos actualizar la sesión.');
@@ -147,7 +148,7 @@ export function WorkspaceSwitcher() {
         <Building2 className="h-4 w-4" aria-hidden="true" />
       </span>
       <span className="min-w-0 flex-1 text-left">
-        <span className="block truncate text-sm font-medium text-sidebar-foreground">{activeOrganization.name}</span>
+        <span className="block truncate text-sm font-medium text-sidebar-foreground">{workspaceName(activeOrganization)}</span>
         <span className="mt-0.5 block truncate text-xs text-sidebar-foreground/60">
           {switchingId ? 'Cambiando de organización…' : roleLabels[activeOrganization.role]}
         </span>
@@ -159,7 +160,7 @@ export function WorkspaceSwitcher() {
     return (
       <div
         className="rounded-[18px] border border-sidebar-border/70 bg-sidebar-accent/25 px-3 py-2.5"
-        aria-label={`Organización activa: ${activeOrganization.name}. Rol: ${roleLabels[activeOrganization.role]}.`}
+        aria-label={`Organización activa: ${workspaceName(activeOrganization)}. Rol: ${roleLabels[activeOrganization.role]}.`}
       >
         <div className="mb-2 text-[11px] uppercase tracking-[0.18em] text-sidebar-foreground/70">Organización</div>
         <div className="flex items-center gap-2.5">{workspaceSummary}</div>
@@ -176,7 +177,7 @@ export function WorkspaceSwitcher() {
             type="button"
             disabled={Boolean(switchingId)}
             className="flex w-full items-center gap-2.5 rounded-[18px] border border-sidebar-border/70 bg-sidebar-accent/25 px-3 py-2.5 transition-colors hover:bg-sidebar-accent/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring disabled:cursor-wait disabled:opacity-70"
-            aria-label={`Cambiar de organización. Actual: ${activeOrganization.name}, ${roleLabels[activeOrganization.role]}`}
+            aria-label={`Cambiar de organización. Actual: ${workspaceName(activeOrganization)}, ${roleLabels[activeOrganization.role]}`}
             aria-describedby={error ? 'workspace-switcher-error' : undefined}
             aria-busy={Boolean(switchingId)}
           >
@@ -194,7 +195,7 @@ export function WorkspaceSwitcher() {
             {organizations.map((organization) => (
               <DropdownMenuRadioItem key={organization.id} value={organization.id} disabled={Boolean(switchingId)} className="items-start rounded-lg py-2.5">
                 <span className="min-w-0">
-                  <span className="block truncate font-medium">{organization.name}</span>
+                  <span className="block truncate font-medium">{workspaceName(organization)}</span>
                   <span className="mt-0.5 block text-xs text-muted-foreground">
                     {roleLabels[organization.role]} · {memberCountLabel(organization.memberCount)}
                   </span>

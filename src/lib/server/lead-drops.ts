@@ -1,14 +1,15 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
-import { dayInZone } from '@/lib/admin/chile-time';
+import { dayInZone, shiftDay } from '@/lib/admin/chile-time';
 import { industryLabel } from '@/lib/companies/coverage';
+import { relatedIndustries } from '@/lib/industry-families';
 import type { CoworkUserContext } from '@/lib/cowork/decision-context';
 import { coworkWriterBlocks, runCoworkWriter, type CoworkWriteBrief } from '@/lib/cowork/writer';
 import { renderPdf } from '@/lib/documents/render-pdf';
 import type { DocBlock, DocumentSpec, Run } from '@/lib/documents/spec';
 import {
-  DEFAULT_DROP_PLAN, HABITS_DAYS, MAX_DROP_SIZE, NO_DROP_PLAN, FIT_LABEL, assignDrops, companyDropCriteria, companyKey, companyKeys, departmentLabel, dropCostNote, dropDay, dropHabits, dropName, dropFit, dropPlanOf, dropRecommendation, followHabits, groupDropPeople, needsLookup, nextDropDay, pairReplacements, sparesFor,
+  DEFAULT_DROP_PLAN, HABITS_DAYS, MAX_DROP_SIZE, NO_DROP_PLAN, FIT_LABEL, assignDrops, companyDropCriteria, companyKey, companyKeys, departmentLabel, dropCostNote, dropDay, dropHabits, dropName, dropFit, fitWithIndustry, dropPlanOf, dropRecommendation, followHabits, groupDropPeople, needsLookup, nextDropDay, pairReplacements, sparesFor,
   personDropCriteria, personDropPlanOf, planOfPerson, pickRankedDrops, placeLabel, researchFacts, searchedFit, seniorityLabel, tidyCompany, tidyTitle, usableDrops, whyText, withoutSourceTalk, type DropCandidate, type DropCriteria,
   type DropFollowUp, type DropHabits, type DropItem, type DropPlan, type DropScore, type IcpDeclared, type KnownPeople, type RevealedContact,
 type PersonDropPlan,
@@ -124,10 +125,13 @@ export const dropsProvider = (env: Record<string, string | undefined> = process.
 const dropUsdPerLead = () => dropsProvider() === 'apollo' ? 0 : leadsFinderUsdPerLead();
 /** Whether a search of `count` would go past the month's budget: never a free one, whatever Leads Finder spent before. */
 const overBudget = (spent: number, count: number, usdPerLead: number, budget: number) => count * usdPerLead > 0 && spent + count * usdPerLead > budget;
-/** LEAD_DROPS_MAX_GROUPS: how many searches one organization's drops may take a day (5 by default, 1 to 20); past that, groups join. */
-export const dropsMaxGroups = (env: Record<string, string | undefined> = process.env) => {
+/**
+ * LEAD_DROPS_MAX_GROUPS: how many searches one organization's drops may take a run (1 to 20); past that, groups join. By default 5,
+ * and 12 where the search is free (Apollo): someone who joins another's group is given the people of the other's industries.
+ */
+export const dropsMaxGroups = (env: Record<string, string | undefined> = process.env, free = false) => {
   const value = Number(env.LEAD_DROPS_MAX_GROUPS);
-  return Number.isInteger(value) && value >= 1 && value <= 20 ? value : 5;
+  return Number.isInteger(value) && value >= 1 && value <= 20 ? value : free ? 12 : 5;
 };
 
 /** «Tu cliente ideal» as «Perfil» keeps it. */
@@ -327,6 +331,8 @@ const COMPANY_HEADS = ['owner', 'founder', 'c_suite'];
 
 /** Two industries are the same one when the search asks for them alike («Logística», «logistics & supply chain»). */
 const industryKey = (label: string) => leadsFinderIndustry(label) || fold(label);
+/** Whether a wanted industry is a company's, by the name the search gives both, or one of its family. */
+const sameIndustryAs = (theirs: string) => (wanted: string) => industryKey(wanted) === industryKey(theirs) || (relatedIndustries(industryKey(wanted), industryKey(theirs)) ? 'related' as const : false);
 /**
  * What each person of the team looks for (dropHabits): the contacts they revealed from the search in the last HABITS_DAYS, which is
  * where `people_search_leads` gets its rows from. A recommended contact is saved elsewhere, so what we offered never counts as what
@@ -567,7 +573,7 @@ export async function planOrganizationDrops(client: Client, organizationId: stri
   const company = people.length ? customerOf(team) : null;
   const own = new Map(people.map(userId => [userId, customerFor(team, userId, company)]));
   for (const userId of people) if (!own.get(userId)) results.push({ userId, status: 'empty', error: NO_CUSTOMER });
-  const groups = groupDropPeople(people.filter(userId => own.get(userId)).map(userId => ({ id: userId, criteria: own.get(userId)! })), dropsMaxGroups());
+  const groups = groupDropPeople(people.filter(userId => own.get(userId)).map(userId => ({ id: userId, criteria: own.get(userId)! })), dropsMaxGroups(process.env, apollo));
 
   const known: KnownPeople = groups.length ? await knownPeople(client, organizationId, deps.now) : { emails: new Set<string>(), linkedins: new Set<string>(), leadIds: new Set<string>() };
   if (groups.length) for (const leadId of await recommendedElsewhere(client, organizationId, people, deps.now)) known.leadIds.add(leadId);
@@ -1138,6 +1144,12 @@ export async function writeDrop(client: Client, whole: WritableDrop, deps: {
     companies: chosen.map(item => { const research = found.get(item.leadId); return { domain: item.domain || research?.domain, name: item.company, industry: item.industry,
       size: typeof item.size === 'number' ? item.size : null, about: research?.brief.company }; }).filter(company => company.domain && company.about),
   }).catch(() => 0) : Promise.resolve(0);
+  // The search brought no industry: with the judge's, how the contact fits and why it is recommended say it too.
+  const told = (item: PendingItem, industry: string): Partial<DropItem> => {
+    if (!searched || !Array.isArray(searched.industries) || !searched.industries.length) return {};
+    const fit = fitWithIndustry({ industry, fit: item.fit }, searched.industries, sameIndustryAs(industry));
+    return { ...(fit ? { fit, why: whyText({ ...item, industry }, searched, fit) } : {}) };
+  };
   // The description stays out of the saved drop: what reaches the person is its summary.
   const items: DropItem[] = chosen.map(({ description: _description, ...item }) => {
     const research = found.get(item.leadId);
@@ -1152,6 +1164,7 @@ export async function writeDrop(client: Client, whole: WritableDrop, deps: {
       // What the judge said of it, and what the company does when the search did not say.
       ...(verdict ? { recommendation: { pct: verdict.pct, reason: verdict.reason } } : {}),
       ...(verdict?.industry && !item.industry ? { industry: verdict.industry } : {}),
+      ...(verdict?.industry && !item.industry ? told(item, verdict.industry) : {}),
     };
   });
   // The advice reads what the research found of each company, as it read the search's description.
@@ -1286,7 +1299,8 @@ export async function pullStatus(client: Client, scope: DropScope, now: Date): P
  */
 export async function homeDrop(client: Client, scope: DropScope, now: Date): Promise<{ drop: ReturnType<typeof dropSummary>; pull: PullOffer; plan?: { size: number; days: number };
   board?: { id: string; date: string; items: DropItem[] } }> {
-  const row = await latestDropRow(client, scope, now);
+  const latest = await latestDropRow(client, scope, now);
+  const row = latest && { ...latest, items: await linkFoundLeads(client, scope, latest, now) };
   // Several contacts are «Hoy»'s own section, with each contact in full: no line about them besides, and nothing else to offer.
   const board = dropBoard(row, now);
   if (board?.date === dayInZone(now)) return { drop: null, pull: null, board };
@@ -1483,6 +1497,48 @@ export async function linkDropLead(client: Client, scope: DropScope, dropId: str
   const written = await client.from('lead_drops').update({ items, saved_at: stamp, updated_at: stamp }).eq('id', dropId);
   if (written.error) throw new LeadDropsError('No pudimos guardar este contacto. Inténtalo de nuevo.', 503);
   return { linked: true, savedLeadId, items };
+}
+
+/**
+ * The contacts of a drop the person looked up somewhere else (30 Dec 2026): from «Buscar prospectos» they end in «Por escribir» just
+ * the same, but nothing told the drop. One seller had looked up 26 recommended people, and the app counted none, kept offering to
+ * look them up, never offered their campaign and learned nothing from it. They get what «Enriquecer y guardar» gives (linkDropLead)
+ * the next time the drop is read. It never fails a reading: the items come back as they were.
+ */
+export async function linkFoundLeads(client: Client, scope: DropScope, drop: { id: string; items: DropItem[] }, now = new Date()): Promise<DropItem[]> {
+  const waiting = drop.items.filter(needsLookup).map(item => item.leadId);
+  if (!waiting.length) return drop.items;
+  try {
+    const found: any = await client.from('enriched_leads').select('source_provider_id,email').eq('organization_id', scope.organizationId).eq('user_id', scope.userId)
+      .in('source_provider_id', waiting).limit(100);
+    if (found.error) return drop.items;
+    let items = drop.items;
+    // One after another: each reads the drop again before writing it. Someone looked up without an email has no campaign to approve.
+    for (const leadId of new Set<string>((found.data || []).filter((row: any) => row.email).map((row: any) => String(row.source_provider_id)))) {
+      items = (await linkDropLead(client, scope, drop.id, leadId, now)).items;
+    }
+    return items;
+  } catch { return drop.items; }
+}
+/**
+ * The same for the last two weeks' drops of these people, before their next one is prepared: what they looked up counts as used.
+ * It starts from what they looked up in those days, so the drops of whoever looked nobody up are not read.
+ */
+export async function linkRecentDrops(client: Client, people: string[], now: Date) {
+  const since = shiftDay(dayInZone(now), -14);
+  const scopes = new Map<string, DropScope>();
+  for (let start = 0; start < people.length; start += 50) {
+    const found: any = await client.from('enriched_leads').select('organization_id,user_id').in('user_id', people.slice(start, start + 50))
+      .eq('source_provider', 'apollo').gte('created_at', `${since}T00:00:00.000Z`).limit(1000);
+    if (found.error) return;
+    for (const row of found.data || []) scopes.set(`${row.organization_id}|${row.user_id}`, { organizationId: String(row.organization_id), userId: String(row.user_id) });
+  }
+  for (const scope of scopes.values()) {
+    const rows: any = await client.from('lead_drops').select('id,items').eq('organization_id', scope.organizationId).eq('user_id', scope.userId)
+      .eq('status', 'sent').gte('drop_date', since).limit(20);
+    if (rows.error) return;
+    await Promise.all((rows.data || []).map((row: any) => linkFoundLeads(client, scope, { id: String(row.id), items: Array.isArray(row.items) ? row.items : [] }, now)));
+  }
 }
 
 /** «28 de octubre de 2026»: the drop's day as the PDF says it. */

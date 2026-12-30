@@ -4,6 +4,7 @@ import { CampaignInputSchema, defaultAudience } from '@/lib/bulk-campaigns';
 import { dropCampaignEmail } from '@/lib/lead-drop-campaign-email';
 import { dropThread } from '@/lib/lead-drop-thread';
 import { dropCampaignMessages, dropName, dropSchedule, dropThreadSubject, type DropItem } from '@/lib/lead-drops';
+import { sendsWhen } from '@/lib/send-calendar';
 import { deterministicMessagingUuid } from '@/lib/messaging-contracts';
 import { MAIL_PROVIDER_LABEL } from '@/lib/mail-sender';
 import { AuthError, type AuthContext } from '@/lib/server/auth-utils';
@@ -92,10 +93,11 @@ export async function approveDropCampaign(auth: Pick<AuthContext, 'supabase' | '
   const now = deps.now ?? new Date();
   const { drop, item } = await itemOf(client, scope, dropId, leadId);
   const answer = (items: DropItem[], campaign: NonNullable<DropItem['campaign']>) => ({ items, campaign, provider: MAIL_PROVIDER_LABEL[campaign.provider],
-    schedule: dropSchedule(item, new Date(campaign.approvedAt)) });
+    // When the first one goes out, said as the notice says it: at night, on a weekend or on a holiday it waits for the next working day.
+    schedule: dropSchedule(item, new Date(campaign.approvedAt)), sends: sendsWhen(now) });
   if (item.campaign) return answer(drop.items, item.campaign);
   if (!(deps.enabled ?? process.env.BULK_CAMPAIGNS_ENABLED === 'true')) throw new LeadDropsError('Las campañas no están habilitadas en esta cuenta.', 409);
-  // Counted from today, so a follow-up never falls on a weekend (dropCampaignMessages).
+  // Counted from today, so a follow-up never falls on a weekend or a holiday (dropCampaignMessages).
   const messages = dropCampaignMessages(item, now);
   if (!messages.length) throw new LeadDropsError('Este contacto no tiene un correo escrito. Escríbele desde «Por escribir».', 409);
   if (!item.savedLeadId) throw new LeadDropsError('Primero enriquece el contacto: necesitamos su correo para programar la campaña.', 409);

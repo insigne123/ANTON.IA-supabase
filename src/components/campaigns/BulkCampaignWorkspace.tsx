@@ -32,6 +32,7 @@ import { mapProfileToForm } from '@/lib/profile/profile-mappings';
 import { companyProfileService } from '@/lib/services/company-profile-service';
 import { AudienceCriteriaSchema, CampaignInputSchema, SENIORITY_LEVELS, audienceExclusionSummary, defaultAudience, isCampaignMessageLocked, type AudienceExclusions, type AudiencePerson, type AudienceProfile, type BulkCampaign, type CampaignDelivery, type CampaignHistoryEvent, type CampaignInput, type CampaignMessage } from '@/lib/bulk-campaigns';
 import { SEGMENT_TRACK, segmentClass } from '@/components/ui/chip';
+import { sendsWhen } from '@/lib/send-calendar';
 
 /** Below this many proposals, the campaign offers finding new people with Cowork. */
 const FEW_RESULTS = 10;
@@ -283,7 +284,7 @@ export function BulkCampaignWorkspace({ initialCampaignId }: { initialCampaignId
     setCampaign(result.campaign); await refresh();
     if (action === 'approve') {
       setView('people');
-      setFeedback(automationEnabled ? 'Campaña aprobada. Los primeros correos salen en el próximo envío automático.' : 'Campaña aprobada. Envía los primeros correos con «Enviar correos disponibles».');
+      setFeedback(automationEnabled ? `Campaña aprobada. Los primeros correos salen solos ${sendsWhen()}.` : 'Campaña aprobada. Envía los primeros correos con «Enviar correos disponibles».');
     }
     if (action === 'pause') setFeedback('Campaña en pausa. No sale ningún correo hasta que la reanudes.');
     if (action === 'resume') setFeedback('Campaña reanudada. Los correos pendientes salen en su fecha.');
@@ -518,7 +519,7 @@ export function BulkCampaignWorkspace({ initialCampaignId }: { initialCampaignId
                 <ul className="mt-2 space-y-1.5 text-sm text-muted-foreground">
                   {[
                     campaign.recipients.length === 1 ? 'Apruebas los correos de esta persona; antes de eso no sale nada.' : `Apruebas de una vez los correos de las ${campaign.recipients.length.toLocaleString('es-CL')} personas; antes de eso no sale nada.`,
-                    automationEnabled ? 'Los primeros correos salen solos, también con esta página cerrada.' : 'Los primeros correos los envías desde aquí, con «Enviar correos disponibles».',
+                    automationEnabled ? 'Los primeros correos salen solos en días hábiles, de 8:00 a 20:00, también con esta página cerrada.' : 'Los primeros correos los envías desde aquí, con «Enviar correos disponibles».',
                     'Cada seguimiento sale en su fecha y se detiene si la persona responde. Puedes pausar cuando quieras.',
                     'Cada correo lleva tu firma y el enlace para darse de baja.',
                   ].map(line => <li key={line} className="flex gap-2"><Check aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-primary" /><span>{line}</span></li>)}
@@ -560,7 +561,7 @@ export function BulkCampaignWorkspace({ initialCampaignId }: { initialCampaignId
                 <p className="text-xs leading-5 text-muted-foreground">{campaign.status === 'paused'
                   ? 'En pausa no sale ningún correo. Al reanudar, cada seguimiento sale en su fecha.'
                   : automationEnabled
-                    ? 'Los correos salen solos, también con esta página cerrada; «Enviar correos disponibles» adelanta los que ya tocan. Cada seguimiento se detiene si la persona responde.'
+                    ? 'Los correos salen solos en días hábiles, de 8:00 a 20:00, también con esta página cerrada; «Enviar correos disponibles» adelanta los que ya tocan. Cada seguimiento se detiene si la persona responde.'
                     : '«Enviar correos disponibles» envía los que ya tocan, por tandas. Vuelve a pulsarlo cuando llegue la fecha de cada seguimiento.'}</p>
               </div>
               <div className={`${SEGMENT_TRACK} max-w-full`} role="group" aria-label="Qué ver de la campaña">

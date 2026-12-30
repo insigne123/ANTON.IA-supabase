@@ -1,5 +1,6 @@
 import { DELIVERY_STATE_COPY, nextCampaignMessage, type BulkCampaign, type CampaignDelivery, type CampaignRecipient } from '@/lib/bulk-campaigns';
 import { describeCampaignFailure, type CampaignAttempt } from '@/lib/bulk-campaign-attempts';
+import { isSendingTime, nextSendingTime } from '@/lib/send-calendar';
 
 /**
  * Where each person of a launched campaign stands, in one badge and one line (9 Nov 2026 review). The status view said
@@ -52,13 +53,18 @@ export function recipientProgress(input: {
   if (next.state === 'sending' || next.state === 'pending') return { ...base, tone: 'sending', label: 'Enviando', detail: step };
   if (next.state === 'failed') return { ...base, tone: 'failed', label: 'No salió', detail: `${step}: ${lower(attempt?.message || DELIVERY_STATE_COPY.failed)}` };
   const retryDraftId = attempt && next.state === 'ready' && describeCampaignFailure(attempt.code).retryable && !WAITS_FOR_TIME.has(attempt.code) ? next.message.draftId : null;
-  if (attempt?.state === 'retry_wait') return { ...base, tone: 'retrying', label: 'En espera', detail: `${step}: ${lower(attempt.message)}`, at: attempt.retry_at, retryDraftId };
+  if (attempt?.state === 'retry_wait') return { ...base, tone: 'retrying', label: 'En espera', detail: `${step}: ${lower(attempt.message)}`, at: attempt.retry_at && input.automation ? nextSendingTime(new Date(attempt.retry_at)).toISOString() : attempt.retry_at, retryDraftId };
   if (attempt) return { ...base, tone: 'attention', label: 'Requiere atención', detail: `${step}: ${lower(attempt.message)}`, retryDraftId };
+  // What goes out on its own keeps to working days and hours (send-calendar.ts): the date shown is the one it will go out on.
+  const now = input.now ?? Date.now();
+  if (next.state === 'ready' && input.automation && !input.paused && !isSendingTime(now)) {
+    return { ...base, tone: 'scheduled', label: 'Programado', detail: step, at: nextSendingTime(now).toISOString() };
+  }
   if (next.state === 'ready') {
     return { ...base, tone: 'ready', label: 'Listo para enviar', detail: input.paused ? `${step}: sale al reanudar la campaña.`
       : input.automation ? `${step}: sale en el próximo envío automático.` : `${step}: sale con «Enviar correos disponibles».` };
   }
-  if (next.dueAt) return { ...base, tone: 'scheduled', label: 'Programado', detail: step, at: next.dueAt };
+  if (next.dueAt) return { ...base, tone: 'scheduled', label: 'Programado', detail: step, at: input.automation ? nextSendingTime(new Date(next.dueAt)).toISOString() : next.dueAt };
   return { ...base, tone: 'scheduled', label: 'Programado', detail: `${step}: sale cuando se confirme el anterior.` };
 }
 

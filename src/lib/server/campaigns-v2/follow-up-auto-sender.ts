@@ -17,6 +17,8 @@ import { refreshGoogleToken, refreshMicrosoftToken } from '@/lib/server-auth-hel
 import { sendGmail, sendOutlook } from '@/lib/server-email-sender';
 import { resolveCampaignReplyTarget, ReplyTargetError } from '@/lib/server/reply-target';
 import { tokenService } from '@/lib/services/token-service';
+import { dayInZone } from '@/lib/admin/chile-time';
+import { isBusinessDay } from '@/lib/send-calendar';
 
 type SupabaseClientLike = ReturnType<typeof getSupabaseAdminClient>;
 
@@ -54,15 +56,8 @@ export type AutoSendDependencies = {
   sendStep?: (client: SupabaseClientLike, step: AutoSendClaimedStep, now: Date) => Promise<AutoSendOutcome>;
 };
 
-const AUTO_SEND_TIME_ZONE = 'America/Santiago';
-
-export function isAutoSendBusinessDay(now: Date = new Date()) {
-  const weekday = new Intl.DateTimeFormat('en-US', {
-    timeZone: AUTO_SEND_TIME_ZONE,
-    weekday: 'short',
-  }).format(now);
-  return weekday !== 'Sat' && weekday !== 'Sun';
-}
+/** A working day in Chile: neither a weekend nor a holiday (send-calendar.ts). */
+export const isAutoSendBusinessDay = (now: Date = new Date()) => isBusinessDay(dayInZone(now));
 
 async function defaultClaimSteps(client: SupabaseClientLike, limit: number) {
   const { data, error } = await client.rpc('claim_due_campaign_v2_auto_steps_v2', { p_limit: limit });

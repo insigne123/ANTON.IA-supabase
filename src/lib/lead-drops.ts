@@ -1,8 +1,12 @@
 import { type DropCallScript, type DropPhone } from '@/lib/lead-drop-call';
 import { DEFAULT_CREDIT_PRICES, creditsLabel, type CreditPrices } from '@/lib/credit-prices';
 import { EMAIL_AVATAR_TINTS, emailButton, emailCallout, emailCard, emailLabel, emailNote, emailPerson, emailPill, emailRow, type EmailPillTone } from '@/lib/email-shell';
-import { dayInZone } from '@/lib/admin/chile-time';
+import { dayInZone, shiftDay } from '@/lib/admin/chile-time';
+import { isBusinessDay, nextSendingTime, shortDay } from '@/lib/send-calendar';
 import { displayLeadName } from '@/lib/lead-name';
+import { knownIndustry, relatedIndustries } from '@/lib/industry-families';
+
+export { shortDay };
 
 /**
  * «Contacto del día» (idea del dueño, 20 oct 2026): on Tuesdays, Wednesdays and Fridays each person gets one new contact
@@ -107,13 +111,15 @@ export function groupByDropSize(people: string[], sizeOf: (userId: string) => nu
   return [...groups].sort((a, b) => b[0] - a[0]).map(([size, members]) => ({ size, people: members }));
 }
 const weekdayOf = (day: string) => new Date(`${day}T12:00:00.000Z`).getUTCDay();
-export const dropDay = (now: Date, plan: DropPlan = DEFAULT_DROP_PLAN) => plan.weekdays.includes(weekdayOf(dayInZone(now)));
+/** Whether contacts come today: a day of the plan that people work on (on 8 and 25 December 2026 they went out too, to nobody at work). */
+export const dropDay = (now: Date, plan: DropPlan = DEFAULT_DROP_PLAN) => plan.weekdays.includes(weekdayOf(dayInZone(now))) && isBusinessDay(dayInZone(now));
 const WEEKDAYS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
-/** «mañana», «el martes»: when the next drop comes, after today's. */
+/** «mañana», «el martes», «el lun 21 sep» past a week: when the next drop comes, after today's. */
 export function nextDropDay(now: Date, plan: DropPlan = DEFAULT_DROP_PLAN) {
-  const today = weekdayOf(dayInZone(now));
-  const ahead = [1, 2, 3, 4, 5, 6, 7].find(days => plan.weekdays.includes((today + days) % 7)) ?? 7;
-  return ahead === 1 ? 'mañana' : `el ${WEEKDAYS[(today + ahead) % 7]}`;
+  const today = dayInZone(now);
+  const ahead = Array.from({ length: 21 }, (_, index) => index + 1).find(days => plan.weekdays.includes(weekdayOf(shiftDay(today, days))) && isBusinessDay(shiftDay(today, days))) ?? 7;
+  const day = shiftDay(today, ahead);
+  return ahead === 1 ? 'mañana' : ahead > 7 ? `el ${shortDay(day)}` : `el ${WEEKDAYS[weekdayOf(day)]}`;
 }
 
 /** Who the contacts are for: from the person's «Perfil», a teammate's, or the contacts the team already saved. */
@@ -266,37 +272,28 @@ export type DropFollowUp = { day: number; subject: string; body: string };
 /**
  * The emails of a contact as a campaign sends them: the first at once, and each follow-up so many days after the one before
  * (bulk campaigns count from the previous send; the Writer names the day of each, the first being day 1). With `from`, the day the
- * campaign starts, a follow-up that would fall on a Saturday or a Sunday waits for Monday: nobody follows up on a weekend, and the
- * next one keeps its distance from it. Empty without a first email.
+ * campaign starts, a follow-up that would fall on a weekend or a holiday waits for the next working day, and the next one keeps its
+ * distance from it; the first goes out within the sending hours (send-calendar.ts). Empty without a first email.
  */
 export function dropCampaignMessages(item: Pick<DropItem, 'draft' | 'followUps'>, from?: Date): Array<{ subject: string; body: string; delayDays: number }> {
   if (!item.draft) return [];
   let previous = 1;
-  let at = from ? Date.parse(`${dayInZone(from)}T12:00:00.000Z`) : null;
+  let at = from ? dayInZone(nextSendingTime(from)) : null;
   return [{ subject: item.draft.subject, body: item.draft.body, delayDays: 0 }, ...(item.followUps || []).map(step => {
     let delayDays = Math.max(1, Math.round(step.day) - previous);
     previous += delayDays;
     if (at !== null) {
-      const weekday = new Date(at + delayDays * 86_400_000).getUTCDay();
-      delayDays += weekday === 6 ? 2 : weekday === 0 ? 1 : 0;
-      at += delayDays * 86_400_000;
+      while (!isBusinessDay(shiftDay(at, delayDays))) delayDays++;
+      at = shiftDay(at, delayDays);
     }
     return { subject: step.subject, body: step.body, delayDays };
   })];
 }
 /** The day each email of a contact would go out if the campaign started on `from` (yyyy-mm-dd, in Chile): «2026-11-13», «2026-11-16»… */
 export function dropSchedule(item: Pick<DropItem, 'draft' | 'followUps'>, from: Date): string[] {
-  let at = Date.parse(`${dayInZone(from)}T12:00:00.000Z`);
-  return dropCampaignMessages(item, from).map(message => { at += message.delayDays * 86_400_000; return new Date(at).toISOString().slice(0, 10); });
+  let at = dayInZone(nextSendingTime(from));
+  return dropCampaignMessages(item, from).map(message => at = shiftDay(at, message.delayDays));
 }
-const SHORT_WEEKDAYS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
-const SHORT_MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
-/** «vie 13 nov», for a day of a schedule. */
-export function shortDay(day: string) {
-  const date = new Date(`${day}T12:00:00.000Z`);
-  return Number.isNaN(date.getTime()) ? day : `${SHORT_WEEKDAYS[date.getUTCDay()]} ${date.getUTCDate()} ${SHORT_MONTHS[date.getUTCMonth()]}`;
-}
-
 /** The name a screen, the email and the PDF show: «Daniel N.» while Apollo's search hides the surname («Daniel Ni***o»). */
 export const dropName = (item: Pick<DropItem, 'name'>) => displayLeadName(item.name).text || item.name;
 /** A contact whose email is still to look up: «Enriquecer y guardar» (1 credit) instead of «Guardar» (free, the email came with the search). */
@@ -421,6 +418,7 @@ export type RevealedContact = { title?: string | null; industry?: string | null;
   /** The phone was asked for with it. */ phone?: boolean };
 export type DropHabits = { contacts: number; places: string[]; titles: string[]; industries: string[]; phone: boolean;
   /** Every title and company size revealed, to weigh the declared ones against (followHabits). */ revealedTitles: string[]; sizes: number[];
+  /** Every industry revealed, for the same. */ revealedIndustries: string[];
   /** How the titles revealed split between levels (levelShares); null with too few titles that name one. */ levels?: LevelShares | null };
 
 /**
@@ -508,7 +506,8 @@ export function dropHabits(revealed: RevealedContact[]): DropHabits | null {
   const industries = counted(revealed.map(row => row.industry)).filter(industry => industry.count >= Math.max(3, Math.ceil(revealed.length * 0.05)))
     .slice(0, HABIT_INDUSTRIES).map(industry => industry.label);
   return { contacts: revealed.length, places, titles, industries, phone: revealed.filter(row => row.phone).length * 2 >= revealed.length,
-    revealedTitles: revealed.map(row => String(row.title || '').trim()).filter(Boolean), levels: levelShares(revealed.map(row => row.title)),
+    revealedTitles: revealed.map(row => String(row.title || '').trim()).filter(Boolean),
+    revealedIndustries: revealed.map(row => String(row.industry || '').trim()).filter(Boolean), levels: levelShares(revealed.map(row => row.title)),
     sizes: revealed.map(row => row.size).filter((size): size is number => typeof size === 'number' && size > 0) };
 }
 
@@ -518,8 +517,12 @@ export function dropHabits(revealed: RevealedContact[]): DropHabits | null {
  *   - Who: a declared role stays when at least one in ten of the contacts revealed (two at least) are of its area («Gerente de
  *     Operaciones» goes for someone who only reveals people of human resources), and always with fewer than HABITS_DROP_MIN
  *     reveals; the titles they reveal most are added. The levels they reveal are noted for the picker (levelCaps).
- *   - Which companies: the industries they reveal most are added to the declared ones, and a declared size goes when less than
- *     half of the companies revealed are of it.
+ *   - Which companies: the industries they reveal most go first, and a declared one stays when at least one in twenty of the
+ *     companies revealed (two at least) are of it or of its family (industry-families.ts). With fewer than HABITS_DROP_MIN
+ *     companies whose industry is known, the declared ones stay and the revealed ones are added after them. Until 30 Dec 2026 they
+ *     always stayed: thirteen people had the same five industries in their «Perfil», the company's, and someone who only revealed
+ *     packaging, plastics and food got retail and mining every morning. A declared size goes when less than half of the companies
+ *     revealed are of it.
  * `industryKey` says when two industries are the same one («Logística» and «logistics & supply chain»).
  */
 export function followHabits(criteria: DropCriteria | null, habits: DropHabits | null, industryKey: (label: string) => string = fold): DropCriteria | null {
@@ -550,8 +553,17 @@ export function followHabits(criteria: DropCriteria | null, habits: DropHabits |
   const within = habits.sizes.filter(size => ranges.some(([min, max]) => size >= min && size <= max)).length;
   const sizes = ranges.length && habits.sizes.length >= HABITS_MIN / 2 && within * 2 < habits.sizes.length ? [] : criteria.sizes;
 
-  return { ...criteria, titles: titles.length ? titles : criteria.titles, industries: merged(criteria.industries, habits.industries, MAX_INDUSTRIES, industryKey),
-    locations, sizes, ...note };
+  const seen = habits.revealedIndustries.map(industryKey);
+  const worked = (industry: string) => {
+    const key = industryKey(industry);
+    return !knownIndustry(key) || seen.filter(name => relatedIndustries(key, name)).length >= Math.max(2, Math.ceil(seen.length * 0.05));
+  };
+  // An industry in both goes by the name the person gave it.
+  const asDeclared = (label: string) => criteria.industries.find(industry => industryKey(industry) === industryKey(label)) ?? label;
+  const industries = seen.length >= HABITS_DROP_MIN ? merged([], [...habits.industries.map(asDeclared), ...criteria.industries.filter(worked)], MAX_INDUSTRIES, industryKey)
+    : merged(criteria.industries, habits.industries, MAX_INDUSTRIES, industryKey);
+
+  return { ...criteria, titles: titles.length ? titles : criteria.titles, industries: industries.length ? industries : criteria.industries, locations, sizes, ...note };
 }
 
 export type DropGroup = { criteria: DropCriteria; people: string[] };
@@ -959,13 +971,16 @@ function closest(wanted: string[], theirs: string, withoutLevels: boolean) {
 }
 const matchOf = (share: number): DropFit['match'] => share >= 1 ? 'yes' : share > 0 ? 'partial' : 'no';
 
+/** An industry of the same family as a wanted one is at least in part it. */
+const orRelated = (match: DropFit['match'], related: boolean): DropFit['match'] => match === 'no' && related ? 'partial' : match;
+
 /**
  * How the contact fits the customer it was chosen for, criterion by criterion: the title and the industry by their words (an
  * industry also when the search names it the same, `sameIndustry`), the place by name or by country, and the size by range.
  * A criterion the customer leaves open is left out; one the search brought no data for says so.
  */
 export function dropFit(item: Pick<DropItem, 'title' | 'industry' | 'size' | 'city' | 'state' | 'country'>, criteria: DropCriteria,
-  sameIndustry?: (wanted: string) => boolean): DropFit[] {
+  sameIndustry?: (wanted: string) => boolean | 'related'): DropFit[] {
   const fit: DropFit[] = [];
   const unknown = (criterion: DropFit['criterion'], wanted: string): DropFit => ({ criterion, theirs: 'Sin dato', wanted, match: 'unknown' });
   if (criteria.titles.length) {
@@ -975,7 +990,8 @@ export function dropFit(item: Pick<DropItem, 'title' | 'industry' | 'size' | 'ci
   if (criteria.industries.length) {
     const wanted = wantedOf(criteria.industries);
     fit.push(item.industry ? { criterion: 'Rubro', theirs: item.industry, wanted,
-      match: criteria.industries.some(value => sameIndustry?.(value)) ? 'yes' : matchOf(closest(criteria.industries, item.industry, false)) } : unknown('Rubro', wanted));
+      match: criteria.industries.some(value => sameIndustry?.(value) === true) ? 'yes'
+        : orRelated(matchOf(closest(criteria.industries, item.industry, false)), criteria.industries.some(value => sameIndustry?.(value) === 'related')) } : unknown('Rubro', wanted));
   }
   if (criteria.locations.length) {
     const wanted = wantedOf(criteria.locations);
@@ -993,6 +1009,18 @@ export function dropFit(item: Pick<DropItem, 'title' | 'industry' | 'size' | 'ci
     fit.push(item.size ? { criterion: 'Tamaño', theirs: `${item.size.toLocaleString('es-CL')} personas`, wanted, match: within(item.size) ? 'yes' : 'no' } : unknown('Tamaño', wanted));
   }
   return fit;
+}
+
+/**
+ * The fit once the company's industry is known. Apollo's free search brings none, so the fit is counted without it, and the judge
+ * tells it while the drop is written (server/lead-drops.ts, writeDrop): from 16 Nov to 30 Dec 2026 the row said «Sin dato» of all of
+ * them, with the industry in the same card.
+ */
+export function fitWithIndustry(item: Pick<DropItem, 'industry' | 'fit'>, industries: string[],
+  sameIndustry?: (wanted: string) => boolean | 'related'): DropFit[] | undefined {
+  if (!item.industry || !item.fit?.some(entry => entry.criterion === 'Rubro' && entry.match === 'unknown')) return item.fit;
+  const [known] = dropFit({ title: null, size: null, city: null, state: null, country: null, industry: item.industry }, { titles: [], industries, locations: [], sizes: [], source: 'perfil' }, sameIndustry);
+  return known ? item.fit.map(entry => entry.criterion === 'Rubro' ? known : entry) : item.fit;
 }
 
 /**

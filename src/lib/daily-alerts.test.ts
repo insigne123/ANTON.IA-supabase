@@ -17,6 +17,7 @@ test('alerts go from Tuesday to Friday, in Chile', () => {
   assert.equal(alertDay(TUESDAY), true);
   assert.equal(alertDay(new Date('2026-10-23T12:00:00.000Z')), true);
   assert.equal(alertDay(new Date('2026-10-24T12:00:00.000Z')), false);
+  assert.equal(alertDay(new Date('2027-01-01T12:00:00.000Z')), false); // Friday, and a holiday
   // Tuesday 00:30 in Chile is still Monday 03:30Z: the day is Chile's.
   assert.equal(alertDay(new Date('2026-10-21T02:30:00.000Z')), true);
 });

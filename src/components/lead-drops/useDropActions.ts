@@ -174,7 +174,7 @@ export function useDropActions({ dropId, call, setItems, single, items }: {
       const done = await act({ action: 'approve', leadId: item.leadId }, 'No pudimos programar la campaña. Inténtalo de nuevo.');
       if (!done?.campaign) return;
       const later = (done.schedule as string[]).slice(1).map(shortDay);
-      setNotice({ ok: true, text: `Campaña de ${dropName(item)} programada desde ${done.provider}: el primer correo sale en unos minutos${later.length
+      setNotice({ ok: true, text: `Campaña de ${dropName(item)} programada desde ${done.provider}: el primer correo sale ${done.sends || 'en unos minutos'}${later.length
         ? ` y ${later.length === 1 ? 'el seguimiento' : 'los seguimientos'} ${later.length === 1 ? `el ${later[0]}` : `el ${later.slice(0, -1).join(', el ')} y el ${later[later.length - 1]}`}` : ''}. Se detiene si responde.` });
     },
     edit: async (item, emails) => {

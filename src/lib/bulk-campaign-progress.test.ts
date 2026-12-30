@@ -33,6 +33,16 @@ test('each person says where they stand in one badge and one line, with the date
     'Correo inicial: sale al reanudar la campaña.', 'a paused campaign sends nothing');
 });
 
+test('outside working days and hours, what would go out on its own says when it does', () => {
+  const ana = person('ana@cliente.cl', 'a1', 'a2');
+  const at = (now: string, deliveries: CampaignDelivery[] = [], automation = true) => recipientProgress({ recipient: ana, deliveries, attempts: [], approvedAt: APPROVED, replied: false, automation, now: Date.parse(now) });
+  // Friday 27 Nov 2026 at 21:00 in Chile, and the first of January.
+  assert.deepEqual([at('2026-11-28T00:00:00Z').tone, at('2026-11-28T00:00:00Z').label, at('2026-11-28T00:00:00Z').at], ['scheduled', 'Programado', '2026-11-30T11:00:00.000Z']);
+  assert.equal(at('2027-01-01T15:00:00Z').at, '2027-01-04T11:00:00.000Z');
+  assert.equal(at('2026-12-23T15:00:00Z', [sent('a1', '2026-12-22T15:00:00Z')]).at, '2026-12-28T11:00:00.000Z', 'three days later is Christmas: the next working day');
+  assert.equal(at('2026-11-28T00:00:00Z', [], false).tone, 'ready', 'without automation the person sends it whenever they want');
+});
+
 test('an answer stops the follow-ups and is what the person shows', () => {
   const ana = person('ana@cliente.cl', 'a1', 'a2');
   const replied = read(ana, [sent('a1')], [], { replied: true });
@@ -52,7 +62,7 @@ test('a problem says which e-mail and why, in the words of the attempt, never th
     'Correo inicial: no se pudo enviar. Revisa el contacto y la cuenta de envío.');
 
   const quota = read(ana, [], [{ draft_id: 'a1', state: 'retry_wait', code: 'daily_quota_exceeded', message: 'Se alcanzó el límite diario. Se volverá a comprobar la cuota.', retry_at: '2026-11-10T09:00:00Z', updated_at: null }]);
-  assert.deepEqual([quota.tone, quota.label, quota.at, quota.retryDraftId], ['retrying', 'En espera', '2026-11-10T09:00:00Z', null], 'the daily limit ends on its own');
+  assert.deepEqual([quota.tone, quota.label, quota.at, quota.retryDraftId], ['retrying', 'En espera', '2026-11-10T11:00:00.000Z', null], 'the daily limit ends on its own, and it goes out from 8:00 in Chile');
   const reconnect = read(ana, [], [{ draft_id: 'a1', state: 'retry_wait', code: 'provider_connection_unavailable', message: 'Reconecta tu cuenta de correo. Volveremos a comprobar la conexión.', retry_at: '2026-11-10T09:00:00Z', updated_at: null }]);
   assert.equal(reconnect.retryDraftId, 'a1', 'after reconnecting the mailbox, «Volver a comprobar» does not wait for the hour');
   assert.equal(quota.detail, 'Correo inicial: se alcanzó el límite diario. Se volverá a comprobar la cuota.');
