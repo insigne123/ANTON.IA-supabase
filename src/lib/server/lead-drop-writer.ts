@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { DropFollowUp, DropItem } from '@/lib/lead-drops';
+import { serviceSize, withoutServiceSize } from '@/lib/service-size';
 
 /**
  * The emails of a recommended contact (16 Nov 2026, docs/contacto-del-dia.md). The owner, reading the ones of his test account: «no se
@@ -106,9 +107,7 @@ export function sequenceRules(plan: SequencePlan = DROP_PLAN): string[] {
 const clip = (value: unknown, max: number) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 const list = (values: unknown, count: number, max: number) => (Array.isArray(values) ? values : []).map(value => clip(value, max)).filter(Boolean).slice(0, count);
 const fold = (value: string) => value.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-/** «para empresas de 100 a 500 colaboradores»: whom a service is for, as a company's profile writes it. */
-const FOR_SIZE = /,?\s*(?:pensad[oa]s?\s+|ideal(?:es)?\s+|orientad[oa]s?\s+)?(?:para|en|a)\s+(?:las\s+)?(?:empresas|compañ[ií]as|organizaciones|equipos)\s+(?:de|con|desde)\s+(?:entre\s+)?(\d[\d.]*)\s*(?:a|y|hasta|-|–)\s*(\d[\d.]*)\s+(?:colaborador(?:es|as)|trabajador(?:es|as)|personas|emplead[oa]s)/i;
-/** The same said to the contact, whatever comes before it. */
+/** «empresas de 100 a 500 colaboradores», said to the contact. */
 const TOLD_SIZE = /\b(?:empresas|compañ[ií]as|organizaciones|equipos)\s+(?:de|con|desde)\s+(?:entre\s+|m[aá]s de\s+)?\d[\d.]*(?:\s*(?:a|y|hasta|-|–)\s*\d[\d.]*)?\s+(?:colaborador(?:es|as)|trabajador(?:es|as)|personas|emplead[oa]s)/i;
 /**
  * The services to choose from for a company of this size: one that is for another size is left out, and the size is never read by the
@@ -117,9 +116,8 @@ const TOLD_SIZE = /\b(?:empresas|compañ[ií]as|organizaciones|equipos)\s+(?:de|
  */
 export function servicesForSize(services: string[], size: number | null | undefined) {
   const read = services.map(service => {
-    const [, from, to] = service.match(FOR_SIZE) || [];
-    const [min, max] = [from, to].map(value => Number(String(value || '').replace(/\./g, '')));
-    return { text: service.replace(FOR_SIZE, '').replace(/\s+/g, ' ').trim(), fits: !from || !size || (size >= min && size <= max) };
+    const range = serviceSize(service);
+    return { text: withoutServiceSize(service), fits: !range || !size || (size >= range[0] && size <= range[1]) };
   });
   const fitting = read.filter(service => service.fits);
   return (fitting.length ? fitting : read).map(service => service.text).filter(Boolean);

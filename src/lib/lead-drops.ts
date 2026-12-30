@@ -574,7 +574,8 @@ const GROUP_INDUSTRIES = 6;
  * Who shares a search (idea del dueño, 29 oct 2026: each Apify search costs, however few it brings). Someone whose customer is
  * like a group's (half or more of the words of their titles and of their industries are the group's already, in a country it
  * searches) joins it, and the group's search takes their titles and industries too, up to 6 of each; the rest get a search of
- * their own. The most common customer opens the first group. At most `maxGroups` searches: past that, each smaller group joins
+ * their own. Someone who looks for companies of a size only joins a search of that size (30 Dec 2026): the group's is the one of
+ * whoever opened it. The most common customer opens the first group. At most `maxGroups` searches: past that, each smaller group joins
  * the one most like it among those that search in its country, keeping that search; a country no search covers keeps its own.
  * The largest groups come first, so a tight budget pays for them.
  */
@@ -585,6 +586,7 @@ export function groupDropPeople(people: Array<{ id: string; criteria: DropCriter
   const ordered = people.map((person, index) => ({ ...person, index }))
     .sort((a, b) => counts.get(criteriaKey(b.criteria))! - counts.get(criteriaKey(a.criteria))! || a.index - b.index);
   const groups: Group[] = [];
+  const sizeKey = (criteria: DropCriteria) => [...criteria.sizes].sort().join('|');
   const likeness = (titles: Set<string>, industries: Set<string>, places: Set<string>, group: Group) =>
     [...places].some(place => group.places.has(place)) ? { titles: covered(titles, group.titles), industries: covered(industries, group.industries) } : null;
   for (const person of ordered) {
@@ -593,7 +595,7 @@ export function groupDropPeople(people: Array<{ id: string; criteria: DropCriter
     let best: Group | null = null, bestScore = -1;
     for (const group of groups) {
       const like = likeness(words.titles, words.industries, words.places, group);
-      if (!like || like.titles < 0.5 || like.industries < 0.5 || like.titles + like.industries <= bestScore) continue;
+      if (!like || sizeKey(person.criteria) !== sizeKey(group.criteria) || like.titles < 0.5 || like.industries < 0.5 || like.titles + like.industries <= bestScore) continue;
       best = group; bestScore = like.titles + like.industries;
     }
     if (!best) {
