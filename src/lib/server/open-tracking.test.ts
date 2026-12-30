@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { addMessageTracking } from '../email-tracking';
-import { readOpenTracking, readOpenTrackingState, saveOpenTracking, sendTracking } from './open-tracking';
+import { campaignOpenTracking, readOpenTracking, readOpenTrackingState, saveOpenTracking, sendTracking } from './open-tracking';
 
 test('what a send measures: what it asked for, else the organization\'s choice for a new message; clicks only when asked (plan de uso M4)', () => {
   assert.deepEqual(sendTracking({ organizationOpens: true, newMessage: true }), { track: true, links: false }, 'opens only, links as they are');
@@ -60,4 +60,11 @@ test('read and saved for the organization, by its owners and administrators only
   assert.deepEqual(saving.updates, [{ table: 'organizations', filters: { id: 'org-1' }, update: { open_tracking_enabled: false } }]);
   await assert.rejects(saveOpenTracking(saving.client, { organizationId: 'org-1', userId: 'u-ana' }, true), /Solo un administrador/);
   await assert.rejects(saveOpenTracking(client({ members }, { missingColumn: true }).client, { organizationId: 'org-1', userId: 'u-admin' }, true), /aún no está disponible/);
+});
+
+test('a campaign email measures its open with the dispatch as its key, and nothing where it is off or cannot be read', async () => {
+  const on = client({ organizations: [{ id: 'org-1', open_tracking_enabled: true }, { id: 'org-2', open_tracking_enabled: false }] }).client;
+  assert.deepEqual(await campaignOpenTracking(on, 'org-1', 'dispatch-0001'), { trackingDispatchId: 'dispatch-0001', trackLinks: false });
+  assert.deepEqual(await campaignOpenTracking(on, 'org-2', 'dispatch-0001'), {});
+  assert.deepEqual(await campaignOpenTracking(client({}, { missingColumn: true }).client, 'org-1', 'dispatch-0001'), {});
 });
