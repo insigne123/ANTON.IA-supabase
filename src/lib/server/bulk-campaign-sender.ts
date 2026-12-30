@@ -9,6 +9,7 @@ import { generateUnsubscribeLink } from '@/lib/unsubscribe-helpers';
 import { tokenService } from '@/lib/services/token-service';
 import { refreshGoogleToken, refreshMicrosoftToken } from '@/lib/server-auth-helpers';
 import { sendGmail, sendOutlook } from '@/lib/server-email-sender';
+import { campaignOpenTracking } from '@/lib/server/open-tracking';
 import { encryptStoredToken } from '@/lib/server/token-crypto';
 import { getEffectiveDailyQuotaLimits, reserveOutboundContactQuota } from '@/lib/server/daily-quota-store';
 import { isEmailSuppressedForScope } from '@/lib/server/privacy-subject-data';
@@ -142,9 +143,10 @@ export async function sendBulkCampaignMessage(campaign: BulkCampaign, message: C
         if (error instanceof Error && /BULK_CAMPAIGN_COMPANY_DAY_COLLISION|reintentar/.test(error.message)) throw error;
         throw new OutboundPreProviderDeferredError('No se pudo verificar el escalonado por empresa.', { code: 'recipient_check_unavailable', cause: error });
       }
+      const options = { textBody: prepared.text, unsubscribeUrl, idempotencyKey: metadata.idempotencyKey, ...await campaignOpenTracking(admin, scope.organizationId, dispatchId) };
       const receipt = provider === 'google'
-        ? await sendGmail(accessToken, canonical.to, canonical.subject, prepared.html, { textBody: prepared.text, unsubscribeUrl, idempotencyKey: metadata.idempotencyKey })
-        : await sendOutlook(accessToken, canonical.to, canonical.subject, prepared.html, { textBody: prepared.text, unsubscribeUrl, idempotencyKey: metadata.idempotencyKey });
+        ? await sendGmail(accessToken, canonical.to, canonical.subject, prepared.html, options)
+        : await sendOutlook(accessToken, canonical.to, canonical.subject, prepared.html, options);
       const response = (receipt || {}) as Record<string, unknown>;
       return { outcome: 'accepted', providerMessageId: String(response.id || response.messageId || response.internetMessageId || ''), response };
     },

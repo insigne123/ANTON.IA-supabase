@@ -9,7 +9,7 @@ type State = { enabled: boolean; canEdit: boolean; available: boolean };
 
 /**
  * «Medir aperturas» in Administración › Empresa (plan de uso M4, src/lib/server/open-tracking.ts): the open pixel in the emails the
- * team sends one by one. Off by default; only owners and administrators change it. It never rewrites links.
+ * team sends, one by one or in campaigns. Off by default; only owners and administrators change it. It never rewrites links.
  */
 export function OpenTrackingCard() {
   const [state, setState] = useState<State | null>(null);
@@ -41,9 +41,9 @@ export function OpenTrackingCard() {
     <Card className="rounded-2xl">
       <CardContent className="flex items-start justify-between gap-4 p-5">
         <div className="min-w-0 space-y-1">
-          <Label htmlFor="open-tracking" className="text-sm font-medium">Medir aperturas de los correos individuales</Label>
+          <Label htmlFor="open-tracking" className="text-sm font-medium">Medir aperturas de los correos</Label>
           <p className="text-xs leading-5 text-muted-foreground">
-            Agrega una imagen invisible a los correos que tu equipo envía uno a uno desde ANTON.IA, para ver quién los abrió. No cambia los enlaces.
+            Agrega una imagen invisible a los correos que tu equipo envía desde ANTON.IA, también los de campañas, para ver quién los abrió. No cambia los enlaces.
             Es una señal aproximada: algunos correos bloquean imágenes y otros las cargan solos. Las respuestas y las reuniones siguen siendo lo principal.
           </p>
           {error ? <p role="alert" className="text-xs text-destructive">{error}</p> : null}

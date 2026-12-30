@@ -15,6 +15,7 @@ import { prepareOutboundEmail, validateOutboundEmail } from '@/lib/email-outboun
 import { readSendSignature } from '@/lib/server/email-signature';
 import { refreshGoogleToken, refreshMicrosoftToken } from '@/lib/server-auth-helpers';
 import { sendGmail, sendOutlook } from '@/lib/server-email-sender';
+import { campaignOpenTracking } from '@/lib/server/open-tracking';
 import { resolveCampaignReplyTarget, ReplyTargetError } from '@/lib/server/reply-target';
 import { tokenService } from '@/lib/services/token-service';
 import { dayInZone } from '@/lib/admin/chile-time';
@@ -287,13 +288,15 @@ async function defaultSendStep(client: SupabaseClientLike, step: AutoSendClaimed
           } catch (cause) {
             throw new OutboundPreProviderDeferredError('No se pudo verificar el estado del destinatario.', { code: 'recipient_check_unavailable', cause });
           }
+          // A follow-up inside its conversation is a reply, and replies are not measured on their own (sendTracking).
+          const opens = replyTarget ? {} : await campaignOpenTracking(client, step.organization_id, dispatchId);
           const receipt = provider === 'gmail'
             ? await sendGmail(accessToken, canonical.to, canonical.subject, prepared.html, {
-              textBody: prepared.text, unsubscribeUrl, idempotencyKey: metadata.idempotencyKey,
+              textBody: prepared.text, unsubscribeUrl, idempotencyKey: metadata.idempotencyKey, ...opens,
               ...(replyTarget ? { replyTarget } : {}),
             })
             : await sendOutlook(accessToken, canonical.to, canonical.subject, prepared.html, {
-              textBody: prepared.text, unsubscribeUrl, idempotencyKey: metadata.idempotencyKey,
+              textBody: prepared.text, unsubscribeUrl, idempotencyKey: metadata.idempotencyKey, ...opens,
             });
           const response = (receipt || {}) as Record<string, unknown>;
           return {

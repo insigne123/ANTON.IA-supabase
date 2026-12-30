@@ -1,8 +1,9 @@
 /**
  * «Medir aperturas» (plan de uso M4, 2 Nov 2026): whether an organization measures the opens of the emails its people send one by
  * one from ANTON.IA. In 90 days 36 of those emails went out and none could be opened as far as anyone knew: the pixel was never
- * asked for. Off by default; owners and administrators turn it on in Administración › Empresa. Only the open pixel, never rewritten
- * links (src/lib/email-tracking.ts). The column (20261102130000) may not exist yet: then it is off.
+ * asked for. Since 30 Dec 2026 it also covers the emails of campaigns and automatic follow-ups, which are almost all of them. Off by
+ * default; owners and administrators turn it on in Administración › Empresa. Only the open pixel, never rewritten links
+ * (src/lib/email-tracking.ts). The column (20261102130000) may not exist yet: then it is off.
  */
 type Client = any;
 const MISSING = new Set(['42703', 'PGRST204', '42P01', 'PGRST205']);
@@ -50,4 +51,9 @@ export function sendTracking(input: { open?: boolean; clicks?: boolean; organiza
   const opens = input.open ?? (input.newMessage && input.organizationOpens);
   const clicks = input.clicks === true;
   return { track: opens || clicks, links: clicks };
+}
+
+/** What a campaign email sends to measure its open: the pixel alone, and nothing when the organization does not measure. */
+export async function campaignOpenTracking(client: Client, organizationId: string, dispatchId: string): Promise<{ trackingDispatchId?: string; trackLinks?: false }> {
+  return await readOpenTracking(client, organizationId) ? { trackingDispatchId: dispatchId, trackLinks: false } : {};
 }

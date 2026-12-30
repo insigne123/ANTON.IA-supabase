@@ -7,8 +7,8 @@ const compiled = ts.transpileModule(readFileSync('src/lib/server/bulk-campaign-s
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText;
 class Deferred extends Error { constructor(message: string, public options: any) { super(message); } }
-function harness(options: { replay?: boolean; paused?: boolean; suppressed?: boolean; suppressionError?: boolean; tokenMissing?: boolean; quota?: boolean; changed?: boolean; provider?: string; repliedAfterRefresh?: boolean; batch?: boolean; slot?: boolean; slotError?: boolean } = {}) {
-  const calls: string[] = [];
+function harness(options: { opens?: boolean; replay?: boolean; paused?: boolean; suppressed?: boolean; suppressionError?: boolean; tokenMissing?: boolean; quota?: boolean; changed?: boolean; provider?: string; repliedAfterRefresh?: boolean; batch?: boolean; slot?: boolean; slotError?: boolean } = {}) {
+  const calls: string[] = [], providerOptions: any[] = [];
   const message = { draftId: 'draft', versionId: 'version', subject: 'Aprobado', body: 'Contenido aprobado', delayDays: 0 };
   const campaign = { id: 'campaign', organization_id: 'org', user_id: 'owner', review_hash: 'hash', definition: { provider: options.provider || 'google' }, recipients: [{ company: 'Acme', messages: [message] }] };
   const query: any = { select() { return this; }, eq() { return this; }, single: async () => ({ data: { status: options.paused ? 'paused' : 'approved', review_hash: 'hash' } }) };
@@ -37,9 +37,12 @@ function harness(options: { replay?: boolean; paused?: boolean; suppressed?: boo
     '@/lib/services/token-service': { tokenService: { getToken: async () => { calls.push('token'); return options.tokenMissing ? null : { refresh_token: 'fixture' }; } } },
     '@/lib/server-auth-helpers': { refreshGoogleToken: async () => { calls.push('refresh'); return { access_token: 'fixture' }; }, refreshMicrosoftToken: async () => { calls.push('refresh'); return { access_token: 'fixture' }; } },
     '@/lib/server/token-crypto': {},
+    '@/lib/server/open-tracking': { campaignOpenTracking: async (_client: unknown, organizationId: string, dispatchId: string) => {
+      assert.equal(organizationId, 'org'); return options.opens ? { trackingDispatchId: dispatchId, trackLinks: false } : {};
+    } },
     '@/lib/server/daily-quota-store': { getEffectiveDailyQuotaLimits: async () => ({ contact: 10 }), reserveOutboundContactQuota: async () => { calls.push('quota'); return { allowed: options.quota !== false }; } },
-    '@/lib/server-email-sender': Object.fromEntries(['sendGmail', 'sendOutlook'].map(name => [name, async (_token: string, to: string, subject: string) => {
-      assert.equal(to, 'ana@example.com'); assert.equal(subject, message.subject); calls.push(name); return { id: 'receipt' };
+    '@/lib/server-email-sender': Object.fromEntries(['sendGmail', 'sendOutlook'].map(name => [name, async (_token: string, to: string, subject: string, _html: string, sent: any) => {
+      assert.equal(to, 'ana@example.com'); assert.equal(subject, message.subject); calls.push(name); providerOptions.push(sent); return { id: 'receipt' };
     }])),
     '@/lib/server/outbound-dispatch': { OutboundPreProviderDeferredError: Deferred, dispatchOutboundMessage: async ({ provider }: any) => {
       calls.push('claim'); if (options.replay) return { status: 'sent', replayed: true };
@@ -51,7 +54,7 @@ function harness(options: { replay?: boolean; paused?: boolean; suppressed?: boo
     if (!(name in modules)) throw new Error(`Unmocked dependency ${name}`);
     return modules[name];
   }, exports, { env: { BULK_CAMPAIGNS_ENABLED: 'true' } });
-  return { calls, send: () => exports.sendBulkCampaignMessage(campaign, message) };
+  return { calls, providerOptions, send: () => exports.sendBulkCampaignMessage(campaign, message) };
 }
 
 test('background sender uses approved content and reserves quota after durable claim for both providers', async t => {
@@ -59,6 +62,14 @@ test('background sender uses approved content and reserves quota after durable c
     const { calls, send } = harness({ provider });
     assert.equal((await send()).outcome, 'accepted');
     assert.deepEqual(calls, ['claim', 'token', 'refresh', 'quota', 'privacy', 'reply', 'excluded', 'frequency', provider === 'google' ? 'sendGmail' : 'sendOutlook']);
+  }
+});
+test('a campaign email carries the open pixel only where the organization measures opens, and never rewrites links', async () => {
+  for (const provider of ['google', 'outlook']) {
+    const on = harness({ provider, opens: true }); await on.send();
+    assert.equal(on.providerOptions[0].trackingDispatchId, 'dispatch'); assert.equal(on.providerOptions[0].trackLinks, false);
+    const off = harness({ provider }); await off.send();
+    assert.equal('trackingDispatchId' in off.providerOptions[0], false);
   }
 });
 test('replay, pause, changed version, suppression and quota never invoke an email provider', async t => {

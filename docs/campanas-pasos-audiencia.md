@@ -49,3 +49,12 @@ En diciembre salieron seguimientos automáticos en sábado, domingo, feriado y d
 - La pantalla de la campaña dice «Programado» con la fecha en que saldrá, y al aprobar dice cuándo sale el primero.
 - Los feriados se calculan por regla, con Viernes Santo y los que se corren al lunes. Un feriado que se decrete después hay que agregarlo en `chileHolidays`.
 - «Enviar correos disponibles» no espera: la persona eligió ese momento.
+
+## Medir aperturas (30 de diciembre de 2026)
+
+El interruptor «Medir aperturas de los correos» (Administración › Empresa) ahora cubre también las campañas y los seguimientos automáticos, no solo los correos escritos uno a uno. Está apagado por defecto y lo cambia un administrador.
+
+- Agrega solo la imagen invisible (`campaignOpenTracking`, `src/lib/server/open-tracking.ts`). No reescribe enlaces.
+- Un seguimiento que va como respuesta dentro de la conversación no se mide.
+- Se guarda la primera apertura de cada correo en `contacted_leads.opened_at` y en `email_events`. Se ve en Contactados, en «Actividad del correo».
+- Es una señal aproximada: Outlook suele bloquear imágenes, algunos filtros las cargan solos, y quien envió también la carga si abre su copia en «Enviados».
