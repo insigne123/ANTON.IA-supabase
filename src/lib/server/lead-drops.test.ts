@@ -109,6 +109,22 @@ test('similar customers share a search; a different one gets its own, and the fi
   assert.match(sin.items[0].why, /^Calza con el cliente ideal de tu empresa/);
 });
 
+test('whoever only sells a service for companies of a size gets companies of that size, unless their «Perfil» says another', async () => {
+  const payroll = 'Nómina: externalización de la nómina para empresas de 100 a 500 colaboradores';
+  const ficha = [{ organization_id: ORG, fields: { services: `${payroll}\nSelección: evaluación de postulantes`, targetRoles: 'Jefe de Seguridad', targetIndustries: 'minería' } }];
+  const sizesWith = async (extended: Record<string, unknown>, fields = ficha) => {
+    searchCalls.length = 0;
+    const store = memory({ ...seed(), profiles: [profile('u-ana', extended)], organization_company_profile: fields }, { unique: { lead_drops: ['organization_id', 'user_id', 'drop_date'] } });
+    await planOrganizationDrops(store.client, ORG, ['u-ana'], { now: TUESDAY, search: fakeSearch as any, budgetUsd: 3, spentUsd: 0, usdPerLead: 0.0035 });
+    return searchCalls[0].employeeRanges;
+  };
+  assert.deepEqual(await sizesWith({ companyServices: [payroll] }), ['100,500']);
+  assert.deepEqual(await sizesWith({ companyServices: [payroll, 'Selección: evaluación de postulantes'] }), [], 'they sell something for any company too');
+  assert.deepEqual(await sizesWith({}), [], 'nobody chose a service: the whole company');
+  assert.deepEqual(await sizesWith({ companyServices: [payroll], targetRoles: 'Gerente de Personas', targetCompanySize: '51-200' }), ['51,200']);
+  assert.deepEqual(await sizesWith({ companyServices: ['Un servicio que la empresa ya no ofrece para empresas de 10 a 20 personas'] }), []);
+});
+
 test('at most LEAD_DROPS_MAX_GROUPS searches: past that, a group joins the one most like it', async () => {
   searchCalls.length = 0;
   const previous = process.env.LEAD_DROPS_MAX_GROUPS;

@@ -809,6 +809,7 @@ por puntaje, igual que antes.
 | --- | --- |
 | El enlace | Sin sesión en la dirección pública, prueba una vez en la propia de la app y, si tampoco hay, vuelve a pedir que inicie sesión (`sessionHop`, `docs/dominios.md`). |
 | Rubros | Mandan los que la persona revela (tabla de «Desde el 27 de noviembre»). Las familias de rubros están en `src/lib/industry-families.ts`: «Manufactura» incluye envases, plásticos y química; «Energía», servicios básicos y renovables. Un rubro que la búsqueda no conoce por su nombre se mantiene. |
+| Tamaño | Quien en «Perfil» eligió solo servicios con tamaño («para empresas de 100 a 500 colaboradores») y no declaró otro, busca empresas de ese tamaño (`src/lib/service-size.ts`). Antes recibía de cualquiera: de lo que una persona guardó en diciembre, una de cada ocho era de su tamaño. Quien busca un tamaño no comparte búsqueda con quien busca otro. |
 | Grupos | Con Apollo caben 12 búsquedas por empresa en vez de 5, para que nadie termine en el grupo de otro con sus rubros. |
 | Ya buscados | Al abrir los contactos, en «Hoy» y antes de preparar los siguientes, un recomendado que la persona ya buscó y que tiene correo queda como guardado, con su nombre completo y su campaña lista (`linkFoundLeads`, `linkRecentDrops`). |
 | Calce | Cuando el juez dice el rubro, la fila «Rubro» y el «por qué» se recalculan (`fitWithIndustry`). Uno de la misma familia dice «En parte». |

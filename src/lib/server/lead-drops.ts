@@ -16,7 +16,9 @@ type PersonDropPlan,
 } from '@/lib/lead-drops';
 import { isMaskedName } from '@/lib/lead-name';
 import { mapProfileToForm } from '@/lib/profile/profile-mappings';
+import { companyProfileServices, companyServicesPicked } from '@/lib/profile/company-profile';
 import { readCompanyFields } from '@/lib/server/company-profile';
+import { sizesOfServices } from '@/lib/service-size';
 import { resolveApolloIndustryFilters } from '@/lib/server/apollo-provider/apollo';
 import { getGatewayConfig } from '@/lib/server/apollo-provider/gateway';
 import { executeProviderLeadSearch } from '@/lib/server/apollo-provider/lead-provider';
@@ -389,9 +391,18 @@ type Team = Awaited<ReturnType<typeof teamOf>>;
 const customerOf = ({ byId, team, savedRows, company }: Team) => companyDropCriteria(
   company ? { roles: company.targetRoles, industries: company.targetIndustries, locations: company.targetLocations, size: company.targetCompanySize } : null,
   team.map(id => declaredOf(byId.get(id))), savedRows);
-/** A person's customer: their «Perfil»'s, else the company's, moved to what they reveal from the search (followHabits). */
-const customerFor = (team: Team, userId: string, company: DropCriteria | null = customerOf(team)) =>
-  followHabits(personDropCriteria(declaredOf(team.byId.get(userId)), company), team.habits.get(userId) || null, industryKey);
+/**
+ * A person's customer: their «Perfil»'s, else the company's, moved to what they reveal from the search (followHabits). Without a
+ * size of their own, the one of what they sell: someone whose only product is «para empresas de 100 a 500 colaboradores» was
+ * offered any company, and in December 2026 one of every eight they kept was of that size.
+ */
+const customerFor = (team: Team, userId: string, company: DropCriteria | null = customerOf(team)) => {
+  const profile = team.byId.get(userId), own = declaredOf(profile);
+  const criteria = personDropCriteria(own, company);
+  const offered = team.company ? companyProfileServices(team.company) : [];
+  const sizes = String(own.size || '').trim() ? [] : sizesOfServices(companyServicesPicked(profile).filter(service => offered.includes(service)));
+  return followHabits(criteria && sizes.length ? { ...criteria, sizes } : criteria, team.habits.get(userId) || null, industryKey);
+};
 /** How many a search asks for: twice what the group needs and some more (some are known already, some have no email), ten at least. */
 const searchCount = (people: number, size = DEFAULT_DROP_PLAN.size) => Math.max(10, Math.min(100, people * size * 2 + 5));
 

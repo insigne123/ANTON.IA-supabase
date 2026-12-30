@@ -71,6 +71,12 @@ test('similar customers share a search; a different area or country gets its own
   assert.deepEqual(capped[1].criteria.locations, ['Perú']);
 });
 
+test('whoever looks for companies of a size does not share the search of someone who looks for any', () => {
+  const sized: DropCriteria = { ...criteria, sizes: ['100,500'] };
+  const groups = groupDropPeople([{ id: 'ana', criteria }, { id: 'leo', criteria }, { id: 'mau', criteria: sized }, { id: 'sol', criteria: { ...sized, industries: ['retail', 'minería'] } }], 5);
+  assert.deepEqual(groups.map(group => [group.people, group.criteria.sizes]), [[['ana', 'leo'], []], [['mau', 'sol'], ['100,500']]]);
+});
+
 test('in a shared search, each person gets the contacts closest to their own customer', () => {
   const ops: DropCriteria = { ...criteria, titles: ['Jefe de Operaciones'] };
   const pool = [candidate('1', 'A', { title: 'Gerente de Personas' }), candidate('2', 'B', { title: 'Jefe de Operaciones' })];
