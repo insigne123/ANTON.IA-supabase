@@ -37,6 +37,8 @@ export async function GET(_req: NextRequest, context: Context) {
       }
       const events = await supabase.from('email_events').select('id,event_type,event_source,event_at,message_id,meta').eq('organization_id', organizationId).eq('contacted_id', row.id).eq('message_id', row.message_id).eq('event_source', 'dispatch_tracking').order('event_at', { ascending: false }).limit(25);
       if (!events.error) trackingEvents = events.data || [];
+      // A send Outlook confirmed later has no copy that says it was measured: an open proves it.
+      trackingAvailable ||= trackingEvents.some(event => event.event_type === 'email_opened');
     }
     let providerComplete = false;
     let providerError: string | null = null;

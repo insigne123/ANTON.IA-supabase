@@ -24,6 +24,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ con
     .select('id, event_type, event_source, event_at, thread_key, message_id, internet_message_id, meta')
     .eq('contacted_id', contactedId)
     .in('organization_id', organizationIds)
+    .neq('event_type', 'sender_opened')
     .order('event_at', { ascending: false })
     .limit(50);
 
